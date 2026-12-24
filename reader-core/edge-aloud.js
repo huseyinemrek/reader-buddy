@@ -112,7 +112,7 @@ export function selectForSpeech(range) {
 export function watchEdgeAloud(reader, { signal } = {}) {
     const doc = reader.text.ownerDocument, { screen } = reader.view;
     let lastHighlight = null, resume = null, redirected = false, near = true, ownScroll = false;
-    let savedView = { left: screen.scrollLeft, top: screen.scrollTop, place: reader.place };
+    let savedView = { left: screen.scrollLeft, top: screen.scrollTop, place: reader.place, leaf: reader.view.leaf };
 
     const screenBounds = () => {
         const box = screen.getBoundingClientRect();
@@ -129,15 +129,18 @@ export function watchEdgeAloud(reader, { signal } = {}) {
     };
 
     function follow(highlight) {
-        const box = screen.getBoundingClientRect(), rect = highlight.getBoundingClientRect();
-        if (!rect.width && !rect.height) return;
+        const leaf = reader.view.single && highlight.closest('.leaf');
+        const switched = Boolean(leaf && leaf !== reader.view.leaf);
         ownScroll = true;
         try {
+            if (switched) reader.view.showLeaf(leaf);
+            const box = screen.getBoundingClientRect(), rect = highlight.getBoundingClientRect();
+            if (!rect.width && !rect.height) return;
             if (reader.view.paged) {
                 const width = Math.max(1, screen.clientWidth);
                 const column = Math.max(0, Math.floor((rect.left - box.left + screen.scrollLeft) / width));
                 if (column !== Math.round(screen.scrollLeft / width)) screen.scrollLeft = column * width;
-            } else if (near && (rect.top < box.top + 8 || rect.bottom > box.bottom - 8)) {
+            } else if ((near || switched) && (rect.top < box.top + 8 || rect.bottom > box.bottom - 8)) {
                 screen.scrollBy({ top: rect.top - (box.top + box.height / 3), behavior: 'instant' });
             }
         } finally {
@@ -149,27 +152,37 @@ export function watchEdgeAloud(reader, { signal } = {}) {
         const bounds = screenBounds();
         const highlight = speechHighlight(doc);
         if (!highlight || !reader.ready) return;
-        const spoken = doc.createRange();
-        spoken.selectNodeContents(highlight);
-        // A fresh start already inside visible book text is the reader's own "Read aloud from here".
-        if (fresh && reader.text.contains(highlight) && wordOnScreen(spoken, bounds)) { redirected = false; return; }
+        const inBook = reader.text.contains(highlight);
         ownScroll = true;
         try {
+            // Restore the reader's view before testing visibility, because Edge may already have jumped before this microtask.
             if (snapshot.place && reader.view.paged) reader.view.goTo(snapshot.place);
-            else { screen.scrollLeft = snapshot.left; screen.scrollTop = snapshot.top; }
+            else {
+                if (reader.view.single) {
+                    const leaf = snapshot.leaf?.isConnected ? snapshot.leaf : reader.view.find(snapshot.place)?.closest('.leaf');
+                    if (leaf) reader.view.showLeaf(leaf);
+                }
+                screen.scrollLeft = snapshot.left;
+                screen.scrollTop = snapshot.top;
+            }
+            const spoken = doc.createRange();
+            spoken.selectNodeContents(highlight);
+            // A fresh start already inside visible book text is the reader's own "Read aloud from here".
+            if (fresh && inBook && wordOnScreen(spoken, bounds)) { redirected = false; return; }
+            const lastWord = fresh ? null : speechPositionWord(resume);
+            const word = (lastWord && wordOnScreen(lastWord, bounds) ? lastWord : null)
+                || (inBook && wordOnScreen(spoken, bounds) ? null : firstVisibleWord(reader.view.blocks, bounds));
+            if (!word) { redirected = false; return; }
+            selectForSpeech(word);
+            redirected = true;
         } finally {
             queueMicrotask(() => { ownScroll = false; });
         }
-        const lastWord = fresh ? null : speechPositionWord(resume);
-        const word = (lastWord && wordOnScreen(lastWord, bounds) ? lastWord : null) || firstVisibleWord(reader.view.blocks, bounds);
-        if (!word) { redirected = false; return; }
-        selectForSpeech(word);
-        redirected = true;
     }
 
     screen.addEventListener('scroll', () => {
         if (ownScroll || redirected) return;
-        savedView = { left: screen.scrollLeft, top: screen.scrollTop, place: reader.place };
+        savedView = { left: screen.scrollLeft, top: screen.scrollTop, place: reader.place, leaf: reader.view.leaf };
         const highlight = speechHighlight(doc);
         if (highlight && reader.text.contains(highlight)) {
             const range = doc.createRange();
@@ -202,7 +215,7 @@ export function watchEdgeAloud(reader, { signal } = {}) {
             const place = { block: id, char: pos.offset, index };
             reader.place = place;
             reader.tell(place);
-            savedView = { left: screen.scrollLeft, top: screen.scrollTop, place };
+            savedView = { left: screen.scrollLeft, top: screen.scrollTop, place, leaf: reader.view.leaf };
         }
     });
     observer.observe(doc.body, { childList: true, subtree: true });

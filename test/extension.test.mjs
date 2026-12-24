@@ -9,7 +9,7 @@ import { buildExtensionZipAsync } from '../extension/build.mjs';
 import { createExtensionController } from '../server/controllers/extension.mjs';
 import { Refusal } from '../server/http.mjs';
 import { openZip } from '../server/services/zip.mjs';
-import { startServer, makeEpub } from './helpers.mjs';
+import { startServer, makeEpub, makePdf } from './helpers.mjs';
 
 const rootDir = fileURLToPath(new URL('../', import.meta.url));
 const extDir = fileURLToPath(new URL('../extension/', import.meta.url));
@@ -279,4 +279,97 @@ test('edge-aloud redirects Edge default start to reader place, follows spoken wo
     });
     assert.ok(followed.inView, 'view scrolled to keep spoken word on screen');
     assert.ok(followed.lastSaved?.block, 'reading position was recorded');
+});
+
+test('edge-aloud shows the hidden PDF leaf in single mode when Edge moves there and restores it on restart', { skip }, async t => {
+    const pages = Array.from({ length: 4 }, (_, p) => [
+        [`Page ${p + 1}`, 60, 540, 18],
+        ...Array.from({ length: 12 }, (_, i) => [`${p + 1}-${i + 1} The lamp stood by the window and the rain went on.`, 60, 510 - i * 24])
+    ]);
+    const server = await startServer(t), browser = await puppeteer.launch({ args: ['--no-sandbox'] }), page = await browser.newPage();
+    t.after(() => browser.close());
+    await page.setViewport({ width: 1000, height: 800 });
+    const book = (await server.call('POST', '/books?name=single-edge.pdf', makePdf(pages))).json;
+    await page.goto(`${server.site}/book/${book.id}`);
+    await page.waitForFunction(() => document.querySelector('.view') && !document.querySelector('.waiting'));
+
+    // Enter PDF single-page mode (settings.mode === 'paged' on a PDF).
+    await page.$eval('[aria-label="Ayarlar"]', el => el.click());
+    await page.evaluate(() => document.querySelector('[data-mode="paged"]').click());
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.documentElement.dataset.mode === 'single' && document.querySelectorAll('.leaf.shown-leaf').length === 1);
+
+    const moved = await page.evaluate(async () => {
+        const leaves = [...document.querySelectorAll('.text .leaf')];
+        const before = leaves.findIndex(leaf => leaf.classList.contains('shown-leaf'));
+        const wrap = target => {
+            document.querySelectorAll('.msreadout-word-highlight').forEach(el => el.replaceWith(document.createTextNode(el.textContent)));
+            const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+            let textNode = null, match = null;
+            while ((textNode = walker.nextNode())) {
+                match = /\S+/u.exec(textNode.data);
+                if (match) break;
+            }
+            const word = textNode.splitText(match.index);
+            word.splitText(match[0].length);
+            const span = document.createElement('span');
+            span.className = 'msreadout-word-highlight';
+            span.textContent = word.data;
+            word.replaceWith(span);
+            return span;
+        };
+
+        // First highlight starts on the visible first leaf so Edge is accepted as reading from here.
+        wrap(leaves[0].querySelector('[data-page]'));
+        await new Promise(resolve => setTimeout(resolve, 60));
+
+        // Now move Edge's highlight into the hidden third leaf.
+        const hiddenBlock = [...leaves[2].querySelectorAll('[data-page]')].find(el => el.textContent.includes('3-10'));
+        const span = wrap(hiddenBlock);
+        await new Promise(resolve => setTimeout(resolve, 80));
+        const view = document.querySelector('.view'), rect = span.getBoundingClientRect(), box = view.getBoundingClientRect();
+        return {
+            before,
+            shownIndex: leaves.findIndex(leaf => leaf.classList.contains('shown-leaf')),
+            shownCount: leaves.filter(leaf => leaf.classList.contains('shown-leaf')).length,
+            leafVisible: leaves[2].offsetHeight > 0,
+            inView: rect.top >= box.top && rect.bottom <= box.bottom,
+            where: document.querySelector('.where').textContent
+        };
+    });
+
+    assert.equal(moved.before, 0);
+    assert.equal(moved.shownIndex, 2, 'hidden PDF leaf becomes the shown leaf');
+    assert.equal(moved.shownCount, 1, 'only the active leaf stays shown');
+    assert.ok(moved.leafVisible, 'switched leaf is rendered');
+    assert.ok(moved.inView, 'spoken word on the newly shown leaf is scrolled into view');
+    assert.match(moved.where, /3 \/ 4/u, 'reader location updates to the spoken page');
+
+    // Simulate Edge restarting at the first block of page 1 while the reader is on page 3.
+    const restarted = await page.evaluate(async () => {
+        const leaves = [...document.querySelectorAll('.text .leaf')];
+        document.querySelectorAll('.msreadout-word-highlight').forEach(el => el.replaceWith(document.createTextNode(el.textContent)));
+        const firstBlock = leaves[0].querySelector('[data-page]');
+        firstBlock.normalize();
+        const walker = document.createTreeWalker(firstBlock, NodeFilter.SHOW_TEXT);
+        let textNode = null, match = null;
+        while ((textNode = walker.nextNode())) {
+            match = /\S+/u.exec(textNode.data);
+            if (match) break;
+        }
+        const word = textNode.splitText(match.index);
+        word.splitText(match[0].length);
+        const span = document.createElement('span');
+        span.className = 'msreadout-word-highlight';
+        span.textContent = word.data;
+        word.replaceWith(span);
+        document.querySelector('.view').scrollTop = 0;
+        await new Promise(resolve => setTimeout(resolve, 80));
+        return {
+            shownIndex: leaves.findIndex(leaf => leaf.classList.contains('shown-leaf')),
+            selected: getSelection().toString()
+        };
+    });
+    assert.equal(restarted.shownIndex, 2, 'reader stays on page 3 after Edge default restart');
+    assert.ok(restarted.selected.length > 0, 'a visible word on page 3 is selected for Edge');
 });
