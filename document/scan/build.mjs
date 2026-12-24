@@ -132,7 +132,7 @@ export function buildScan(pages) {
             if (PICTURE.has(label)) {
                 // It reaches as far as the words that are printed in it.
                 const inner = [box, ...written.map(row => row.box)], most = (reach, at) => reach(...inner.map(one => one[at]));
-                blocks.push({ ...block, box: { x0: Math.max(0, most(Math.min, 0) - EDGE), y0: Math.max(0, most(Math.min, 1) - EDGE), x1: most(Math.max, 2) + EDGE, y1: most(Math.max, 3) + EDGE, side: sideOf(box, width) }, type: 'figure', text: written.flatMap(row => row.lines.map(({ text }) => text)) });
+                blocks.push({ ...block, box: { x0: Math.max(0, most(Math.min, 0) - EDGE), y0: Math.max(0, most(Math.min, 1) - EDGE), x1: most(Math.max, 2) + EDGE, y1: most(Math.max, 3) + EDGE, side: sideOf(box, width) }, type: 'figure', ...(label === 'formula' && { kind: 'formula-picture' }), text: written.flatMap(row => row.lines.map(({ text }) => text)) });
                 continue;
             }
             if (!written.length) continue;

@@ -73,7 +73,9 @@ export function documentHtml(blocks, { image, link = page => `#page-${page}`, pa
             out.push(`<figure${attributes('table', block.plain && 'plain')}><table>${block.header ? `<thead>${row(block.rows[0], 'th')}</thead>` : ''}<tbody>${body.map(cells => row(cells, 'td')).join('')}</tbody></table>${caption}</figure>`);
         } else {
             const share = Math.min(100, Math.round(118 * (block.box.x1 - block.box.x0) / pageWidth(block.page)));
-            out.push(`<figure${attributes(block.kind, block.ink && 'ink', block.box.side)}><img src="${escape(image(block))}" alt="${escape((block.text || []).join(' '))}" style="width: ${share}%"/>${caption}</figure>`);
+            // The words in a picture stand behind it, unseen, a line each: they are read aloud, found and copied like any others. (A formula is no words.)
+            const words = (block.text || []).filter(line => line.trim()), said = words.length && block.kind !== 'formula-picture' ? `<span class="said">\n${words.map(escape).join('\n')}</span>` : '';
+            out.push(`<figure${attributes(block.kind, block.ink && 'ink', block.box.side)}><img src="${escape(image(block))}" alt="${said ? '' : escape(words.join(' '))}" style="width: ${share}%"/>${caption}${said}</figure>`);
         }
     }
     closeList(); turnTo(null);

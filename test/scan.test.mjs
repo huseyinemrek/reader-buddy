@@ -75,3 +75,9 @@ test('small kana beside a line go to the characters they stand at, however wide 
     const made = withReadings([line('容易な道', [100, 100, 134, 232], 33), line('たやす', [128, 102, 153, 165], 21), line('そのみち', [60, 100, 94, 232], 33)].map(one => ({ ...one, size: lineSize(one) })));
     assert.deepEqual(made.map(({ text }) => text), ['容易な道', 'そのみち']); assert.equal(made[0].words[0].ruby, 'たやす');
 });
+
+test('the words of a picture stand unseen after its caption; a formula keeps them as its description', () => {
+    const box = { x0: 0, y0: 0, x1: 100, y1: 100 }, html = documentHtml([{ id: 'b1', page: 1, start: true, type: 'figure', box, text: ['High Memory', 'a < b'], caption: [{ text: 'Fig. 5' }] }, { id: 'b2', page: 1, type: 'figure', kind: 'formula-picture', box, text: ['x = 1'] }], { image: ({ id }) => id });
+    assert.match(html, /<figcaption>Fig\. 5<\/figcaption><span class="said">\nHigh Memory\na &lt; b<\/span><\/figure>/u);
+    assert.match(html, /alt="x = 1"/u); assert.equal(html.match(/class="said"/gu).length, 1);
+});

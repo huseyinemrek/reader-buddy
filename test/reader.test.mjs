@@ -356,3 +356,16 @@ test('the PDF moves with the text without a jump, and stands page by page where 
     await page.evaluate(() => document.querySelector('[data-mode="scroll"]').click());
     await page.waitForFunction(() => [...document.querySelectorAll('.printed')].every(sheet => sheet.offsetHeight));
 });
+
+test('the words in a picture are read aloud, and the picture is marked meanwhile', { skip }, async t => {
+    const asked = [], speech = { voices: async () => [{ name: 'en-US-AvaNeural', locale: 'en-US' }], say: async text => { asked.push(text); return { audio: silence(3000), words: [[0, 0]] }; } };
+    const { page, read, click, add, problems } = await openSite(t, 1000, { speech }), book = await add('x.pdf', makePdf(PAGES));
+    // The first thing on the first page becomes a picture with words in it.
+    await page.evaluateOnNewDocument(() => { const { json } = Response.prototype; Response.prototype.json = async function () { const said = await json.call(this); if (said?.html) said.html = said.html.replace(/<h(\d)([^>]*)>.*?<\/h\1>/u, '<figure$2><img src="data:," alt="" style="width: 40%"/><figcaption>Fig. 5 Layers</figcaption><span class="said">\nHigh Memory\nTimers and Interrupts</span></figure>'); return said; }; });
+    await read(book);
+    assert.ok(await page.$eval('.said', words => words.offsetHeight <= 1 && getComputedStyle(words).overflow === 'hidden'));
+    await click('Sesli Oku');
+    await page.waitForFunction(() => document.querySelector('figure.spoken'));
+    assert.match(asked[0], /^Fig\. 5 Layers, High Memory, Timers and Interrupts\b/u);
+    assert.deepEqual(problems.filter(problem => !/data:|ERR_/u.test(problem)), []);
+});

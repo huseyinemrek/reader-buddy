@@ -18,6 +18,7 @@
 .document pre { margin: 0; white-space: pre-wrap; }
 .document .formula { overflow-x: auto; }
 .document div.formula { display: flex; align-items: center; margin: 0; } .document div.formula > :first-child { flex: 1; } .document div.formula > .label { margin-left: 1em; } .document figure.page img { width: 100% !important; }
+.document figure > .said { display: block; block-size: 1px; overflow: hidden; font-size: 1px; line-height: 1px; clip-path: inset(50%); }
 .document p.aside { font-size: .75em; line-height: 1.4; opacity: .55; }
 .document p.aside.center { text-align: center; }
 .document p.aside.right { text-align: right; }

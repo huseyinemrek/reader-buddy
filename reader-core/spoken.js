@@ -21,13 +21,15 @@ export const voiceName = name => name.split('-').slice(2).join('-').replace(/(?:
 const UNSPOKEN = 'math, .katex, pre, code, rt, rp, script, style, svg, [aria-hidden=true], .footnote-ref, sup a';
 /** The text of a paragraph as it is spoken, and for each of its letters the letter of the paragraph. */
 export function spokenOf(element) {
-    if (element.closest('[data-unspoken], pre, table.code, figure:not(:has(figcaption))')) return { text: '', map: [] };
+    if (element.closest('[data-unspoken], pre, table.code, figure:not(:has(figcaption, .said))')) return { text: '', map: [] };
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), map = [];
     let text = '', at = 0;
     while (walker.nextNode()) {
         const { data, parentElement } = walker.currentNode;
+        const lines = parentElement.closest('.said');   // the words of a picture: the voice rests after each line
         if (!parentElement.closest(UNSPOKEN)) for (let i = 0; i < data.length; i += 1) {
             const letter = data[i];
+            if (lines && letter === '\n' && /[\p{L}\p{N})\]]\s*$/u.test(text)) { text = `${text.trimEnd()}, `; map.length = text.length - 2; map.push(at + i, at + i); continue; }
             if (letter === '\u00ad' || /\s/u.test(letter) && (!text || text.endsWith(' '))) continue;
             text += /\s/u.test(letter) ? ' ' : letter; map.push(at + i);
         }
