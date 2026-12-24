@@ -1,0 +1,6 @@
+/* Word highlight via CSS Custom Highlight API: host page DOM stays untouched. */
+::highlight(word) {
+    background-color: color-mix(in srgb, currentColor 14%, transparent);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+}

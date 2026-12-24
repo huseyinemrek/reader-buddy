@@ -1,0 +1,82 @@
+// Heavy work with PDFs, in threads of its own so that the server always answers.
+import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+if (!isMainThread) {
+    const { convertPdf } = await import('../../document/convert.mjs');
+    const { openPdf, drawPage, cut } = await import('../../document/pdf.mjs');
+    const { toEpub } = await import('../../document/epub.mjs');
+    const { documentHtml } = await import('../../document/html.mjs');
+    let kept = null;   // the PDF whose pages are being looked at
+    const have = async file => { if (kept?.file !== file) { await kept?.pdf.loadingTask.destroy(); kept = { file, pdf: await openPdf(await fs.readFile(file)), sheets: new Map() }; } return kept.pdf; };
+    const drawn = async (file, number, scaleOf) => {
+        await have(file);
+        const key = `${number} ${scaleOf}`;
+        if (!kept.sheets.has(key)) {
+            const page = await kept.pdf.getPage(number), view = page.getViewport({ scale: 1 }), scale = scaleOf > 10 ? scaleOf / view.width : scaleOf;
+            kept.sheets.set(key, { ...await drawPage(page, scale), box: { x0: 0, y0: 0, x1: view.width, y1: view.height } });
+            page.cleanup();
+            if (kept.sheets.size > 4) kept.sheets.delete(kept.sheets.keys().next().value);
+        }
+        return kept.sheets.get(key);
+    };
+    const jobs = {
+        async page({ file, number, width }) { const { sheet } = await drawn(file, number, width); return sheet.encode('jpeg', 85); },
+        async part({ file, number, width, part }) {
+            const page = await (await have(file)).getPage(number), { sheet } = await drawPage(page, width / page.getViewport({ scale: 1 }).width, part);
+            return sheet.encode('jpeg', 88);
+        },
+        // A picture is cut when it is first looked at.
+        async picture({ file, folder, id }) {
+            const made = (await fs.readdir(folder)).find(name => name === `${id}.png` || name === `${id}.jpeg`);
+            if (made) return made;
+            const { blocks } = JSON.parse(await fs.readFile(path.join(folder, 'document.json'), 'utf8')), block = blocks.find(entry => entry.id === id && entry.type === 'figure');
+            if (!block) return null;
+            const { data, type } = await cut(await drawn(file, block.page, 2), block.box, block.lying);
+            await fs.writeFile(path.join(folder, `${id}.part`), data);
+            await fs.rename(path.join(folder, `${id}.part`), path.join(folder, `${id}.${type}`));
+            return `${id}.${type}`;
+        },
+        async epub({ file, folder, target, id, title }) {
+            const document = JSON.parse(await fs.readFile(path.join(folder, 'document.json'), 'utf8')), images = new Map();
+            for (const block of document.blocks.filter(entry => entry.type === 'figure')) {
+                const image = await cut(await drawn(file, block.page, 2), block.box, block.lying);
+                block.ink = image.ink; images.set(block.id, image);
+            }
+            await fs.writeFile(target, toEpub({ document, images }, { id: `urn:ink-reader:${id}`, title }));
+        },
+        async document({ file, folder, base }) {
+            const { document } = await convertPdf(await fs.readFile(file), { figures: false }), part = `${folder}.part`;
+            await fs.mkdir(part, { recursive: true });
+            const html = documentHtml(document.blocks, { usualSpace: document.measures.space, image: block => `${base}/${block.id}`, link: page => `#page-${page}`, pageWidth: page => document.pages[page - 1].width });
+            const { contents, measures, title, pages } = document;
+            await fs.writeFile(path.join(part, 'content.json'), JSON.stringify({ format: 'pdf', title, pages: pages.length, sizes: pages.map(({ width, height }) => [Math.round(width), Math.round(height)]), contents, measures, html }));
+            await fs.writeFile(path.join(part, 'document.json'), JSON.stringify(document));
+            await fs.rm(folder, { recursive: true, force: true });
+            await fs.rename(part, folder);
+        }
+    };
+    // One job at a time: two at once would share the open PDF and write the same files.
+    let turn = Promise.resolve();
+    parentPort.on('message', ({ id, job, input }) => {
+        turn = turn.then(() => jobs[job](input)).then(result => parentPort.postMessage({ id, result }), error => parentPort.postMessage({ id, error: error.message }));
+    });
+}
+
+/** One thread for whole books, one for the pages a reader is looking at. */
+export function startConverter() {
+    const lanes = {};
+    const lane = name => {
+        if (lanes[name]) return lanes[name];
+        const worker = new Worker(new URL(import.meta.url)), waiting = new Map();
+        const fail = error => { for (const { reject } of waiting.values()) reject(error); delete lanes[name]; };
+        worker.on('message', ({ id, result, error }) => { const task = waiting.get(id); waiting.delete(id); if (error) task.reject(new Error(error)); else task.resolve(result); });
+        worker.on('error', fail);
+        worker.on('exit', () => fail(new Error('Dönüştürme işi durdu.')));
+        worker.unref();
+        return lanes[name] = { worker, waiting, next: 1 };
+    };
+    const run = (name, job, input) => new Promise((resolve, reject) => { const own = lane(name), id = own.next++; own.waiting.set(id, { resolve, reject }); own.worker.postMessage({ id, job, input }); });
+    return { document: input => run('books', 'document', input), page: input => run('pages', input.part ? 'part' : 'page', input), picture: input => run('pages', 'picture', input), epub: input => run('books', 'epub', input), stop: () => Promise.all(Object.values(lanes).map(({ worker }) => worker.terminate())) };
+}

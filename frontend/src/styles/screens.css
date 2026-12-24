@@ -1,0 +1,144 @@
+/* What changes on small screens, in print and without motion. */
+@media (max-width: 768px) {
+    /* Library & Chat on mobile */
+    .top { flex-wrap: wrap; }
+    .top input { order: 5; max-width: none; }
+    .add { padding: 9px 11px; }
+    .add span { display: none; }
+    .shelf:not(.rows) { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 22px 14px; }
+    dialog.side { width: 100vw; max-width: none; }
+    .chat { width: 100vw; border: 0; }
+    .chatting #root { margin: 0; }
+    .chatting #toast { left: 50%; }
+
+    /* Reader: all controls move to thumb reach at the bottom row (matches 390px layout) */
+    .toc-toggle,
+    .tts-toggle,
+    .settings-toggle {
+        top: auto;
+        bottom: 14px;
+        width: 48px;
+        height: 48px;
+    }
+
+    .toc-toggle { left: 14px; }
+    .settings-toggle { right: 14px; }
+    .tts-toggle { right: 70px; }
+
+    .head {
+        top: auto;
+        bottom: 72px;
+        width: calc(100% - 28px);
+        padding: 6px 10px;
+        grid-template-columns: auto 1fr;
+    }
+
+    .head .title { display: none; }
+    .head .nav-actions { justify-self: end; gap: 4px; }
+    .nav-hit { top: auto; bottom: 0; }
+
+    .sidebar { width: 100vw; max-width: none; }
+    .toc-sidebar { left: -100vw; }
+    .settings-sidebar { right: -100vw; }
+
+    .tts-player-card { right: 14px; bottom: 72px; }
+    .link-return-toast { right: 14px; bottom: 72px; max-width: calc(100vw - 28px); }
+
+    .book-search-bar {
+        top: 8px;
+        right: 8px;
+        left: 8px;
+        max-width: none;
+    }
+    .book-search-bar-query { flex: 1; max-width: none; }
+
+    .paged-indicator,
+    .paged-indicator:hover {
+        left: 70px;
+        right: auto;
+        bottom: 20px;
+        max-width: calc(100vw - 196px);
+        transform: none;
+        padding: 8px 12px;
+        font-size: 0.8rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .text { padding: 30px 20px 84px; box-shadow: none; }
+    :root[data-mode="paged"] .text { padding-top: 20px; padding-bottom: 76px; }
+    .turn { display: none; }
+
+    /* PDF split stacks vertically on small screens: original on top, splitter, text below */
+    .desk:is([data-show="left"], [data-show="right"]) { flex-direction: column; }
+    .desk:is([data-show="left"], [data-show="right"]) .originals-pane {
+        flex: 0 0 calc(var(--source-share, 0.3) * 100dvh);
+    }
+    .desk:is([data-show="left"], [data-show="right"]) .page { flex: 1 1 0; }
+    .splitter { width: auto; height: 20px; cursor: row-resize; }
+    .splitter::after {
+        width: 48px;
+        height: 4px;
+        top: 8px;
+        bottom: auto;
+        left: calc(50% - 24px);
+    }
+    .pdf-source-badge { display: none; }
+    .pdf-image-footer { top: auto; bottom: 8px; right: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #toast,
+    .head,
+    .sidebar,
+    .toc-sidebar,
+    .toc-sidebar.open,
+    .settings-sidebar,
+    .settings-sidebar.open,
+    .tts-player-card,
+    .paged-nav-btn,
+    .paged-indicator,
+    .progress-track i,
+    .toc-toggle,
+    .tts-toggle,
+    .settings-toggle,
+    .theme-btn,
+    .text {
+        transition: none;
+    }
+
+    .modal-card,
+    dialog.reader-modal[open],
+    .loader-spinner,
+    .tts-toggle .icon {
+        animation: none;
+    }
+}
+
+@media print {
+    .head,
+    .nav-hit,
+    .progress-track,
+    .toc-toggle,
+    .tts-toggle,
+    .settings-toggle,
+    .tts-player-card,
+    .link-return-toast,
+    .paged-indicator,
+    .bookmark-picker,
+    .book-search-bar,
+    .sidebar,
+    .originals-pane,
+    .splitter,
+    .turn {
+        display: none;
+    }
+
+    .reader,
+    .view {
+        height: auto;
+        overflow: visible;
+        display: block;
+    }
+}

@@ -1,0 +1,358 @@
+// The site in a real browser, as a reader uses it. Skipped where there is no Chromium.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { fauxAccounts, startServer, makePdf, makeEpub } from './helpers.mjs';
+
+const puppeteer = await import('puppeteer').then(module => module.default, () => null), skip = !puppeteer || !fs.existsSync(await puppeteer.executablePath());
+const FULL = 'the lamp stood by the window and the rain went on all through';
+const PAGES = Array.from({ length: 12 }, (_, p) => [[`Part ${p + 1}`, 60, 540, 18], ...Array.from({ length: 30 }, (_, i) => [`${p + 1}-${i + 1} ${FULL}`, 60, 510 - i * 15])]);
+
+async function openSite(t, width = 1000, more = {}) {
+    const server = await startServer(t, more), browser = await puppeteer.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] }), page = await browser.newPage(), problems = [];
+    t.after(() => browser.close());
+    await page.setViewport({ width, height: 800 });
+    page.on('pageerror', error => problems.push(String(error)));
+    page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+    const add = async (name, bytes) => (await server.call('POST', `/books?name=${name}`, bytes)).json;
+    const read = async book => { await page.goto(`${server.site}/book/${book.id}`); await page.waitForFunction(() => document.querySelector('.view') && !document.querySelector('.waiting')); };
+    const settled = () => new Promise(resolve => setTimeout(resolve, 1100));
+    return { ...server, page, problems, add, read, settled, click: label => page.$eval(`[aria-label="${label}"]`, element => element.click()), where: () => page.$eval('.where', element => element.textContent) };
+}
+const scrolled = page => page.$eval('.view', view => view.scrollTop), near = (actual, expected, most) => assert.ok(Math.abs(actual - expected) <= most, `${actual} is not within ${most} of ${expected}`);
+
+test('the place stays through a reload, another size and pages', { skip }, async t => {
+    const { page, add, read, settled, problems, click } = await openSite(t), book = await add('x.epub', makeEpub());
+    await read(book);
+    await page.$eval('.view', view => view.scrollBy(0, 4000));
+    await settled();
+    await read(book);
+    const place = await scrolled(page);
+    near(place, 4000, 40);   // the line that was cut by the top of the screen is now whole
+    for (const width of [640, 1000, 640, 1000]) { await page.setViewport({ width, height: 800 }); await settled(); }
+    near(await scrolled(page), place, 3);
+    await click('Ayarlar');
+    await page.evaluate(() => document.querySelector('[data-mode=paged]').click());
+    await page.keyboard.press('Escape');
+    const spread = await page.$eval('.view', view => view.scrollLeft);
+    await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.$eval('.view', view => view.scrollLeft), spread);
+    assert.ok(spread > 0);
+    const [words, arrow] = await page.evaluate(() => { const view = document.querySelector('.view'), side = (view.clientWidth - parseFloat(view.style.getPropertyValue('--band'))) / 2; return [view.getBoundingClientRect().right - side, document.querySelector('.turn .next .round').getBoundingClientRect().left]; });
+    assert.ok(words <= arrow, 'the button does not stand on the words');
+    assert.deepEqual(problems, []);
+});
+
+test('contents, search, a note and a bookmark in a PDF', { skip }, async t => {
+    const { page, add, read, settled, click, where, call, problems } = await openSite(t, 390), book = await add('x.pdf', makePdf(PAGES.map(lines => lines.map(([text, ...more], i) => [i === 20 ? `${text}!` : text, ...more]))));
+    await read(book);
+    await page.waitForFunction(() => document.querySelector('.where').textContent.includes('1 / 12'));   // a book not yet begun says so too
+    await click('İçindekiler');
+    await page.evaluate(() => [...document.querySelectorAll('.contents button')].find(button => /Part 7/u.test(button.textContent)).click());
+    await settled();
+    assert.match(await where(), /Part 7 {2}· {2}7 \/ 12/u);
+    await page.waitForFunction(() => { const sheet = document.querySelectorAll('.printed')[6], own = sheet.getBoundingClientRect(), box = document.querySelector('.originals').getBoundingClientRect(), image = sheet.firstChild; return own.top < box.bottom && own.bottom > box.top && image.complete && image.naturalWidth > 0; }, { timeout: 5000 });   // the page being read is the one shown
+    await page.keyboard.down('Control'); await page.keyboard.press('f'); await page.keyboard.up('Control');
+    await page.type('.book-search input', '9-20 THE LAMP');
+    await page.waitForSelector('.results button');
+    assert.equal(await page.$$eval('.results button', list => list.length), 1);
+    await page.$eval('.results button', button => button.click());
+    await settled();
+    assert.match(await where(), /9 \/ 12/u);
+    await page.evaluate(() => { const element = [...document.querySelectorAll('.text p')].find(p => p.textContent.includes('9-20')), node = element.firstChild, at = node.data.indexOf('9-20'); getSelection().setBaseAndExtent(node, at, node, at + 13); });
+    await page.waitForSelector('.pop:not([hidden])');
+    await page.click('.pop button');
+    await page.waitForSelector('dialog textarea');
+    await page.keyboard.type('lamba'); await page.keyboard.press('Tab');
+    await settled();
+    const [note] = (await call('GET', '/notes')).json;
+    assert.deepEqual([note.quote, note.text, note.place.length], ['9-20 the lamp', 'lamba', 13]);
+    await page.keyboard.press('Escape');
+    await click('Ayraç'); await page.click('.bookmark-place-btn');
+    const line = await page.evaluate(() => { const element = [...document.querySelectorAll('.text p')].find(p => p.textContent.includes('9-20')), node = element.firstChild, range = document.createRange(), at = node.data.indexOf('9-21'); range.setStart(node, at); range.setEnd(node, at + 2); const view = document.querySelector('.view'); view.scrollTop += range.getBoundingClientRect().top - view.getBoundingClientRect().top - 80; const box = range.getBoundingClientRect(); return [box.left + 2, box.top + 5]; });
+    await page.mouse.click(...line);
+    await page.waitForFunction(() => CSS.highlights.has('mark'));
+    await read(book);
+    assert.match(await page.evaluate(() => String([...CSS.highlights.get('mark')][0])), /^9-21/u, 'the sentence that was touched');
+    assert.deepEqual(problems, []);
+});
+
+test('the library adds, renames, finds and deletes a book, on a phone too', { skip }, async t => {
+    const { page, site, folder, problems, settled } = await openSite(t, 390), file = path.join(folder, 'deneme_kitabi.pdf');
+    fs.writeFileSync(file, makePdf(PAGES.slice(0, 1)));
+    await page.goto(site);
+    await (await page.$('input[type=file]')).uploadFile(file);
+    await page.waitForSelector('[aria-label="deneme kitabi kitabını düzenle"]');
+    await page.click('[aria-label="deneme kitabi kitabını düzenle"]');
+    await page.$eval('dialog input:not([type])', input => { input.value = 'Yağmur'; });
+    await page.click('dialog .main');
+    await page.waitForSelector('[aria-label="Yağmur kitabını düzenle"]');
+    await page.type('input[type=search]', 'yagmur');
+    assert.equal(await page.$$eval('.book', list => list.length), 1);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is no wider than the phone');
+    await page.click('[aria-label="Yağmur kitabını düzenle"]');
+    await page.click('dialog .quiet.danger'); await page.click('dialog .main.danger');
+    await settled();
+    assert.equal(await page.$$eval('.book', list => list.length), 0);
+    assert.deepEqual(problems, []);
+});
+
+test('a book cannot run anything', { skip }, async t => {
+    const { page, add, read, site, problems } = await openSite(t), book = await add('x.epub', makeEpub({ chapters: 1, paragraphs: 2 }));
+    await read(book);
+    // Serve reader-core and its frontend/src imports from disk without adding test-only server routes.
+    const rootDir = path.resolve(import.meta.dirname, '..');
+    const allowedRoots = [path.join(rootDir, 'reader-core'), path.join(rootDir, 'frontend', 'src')];
+    await page.setRequestInterception(true);
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.origin === site && /^\/(?:reader-core|frontend\/src)\//u.test(url.pathname)) {
+            const file = path.resolve(rootDir, `.${url.pathname}`);
+            if (allowedRoots.some(root => file.startsWith(root + path.sep)) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+                request.respond({ status: 200, contentType: 'text/javascript; charset=utf-8', body: fs.readFileSync(file) });
+                return;
+            }
+        }
+        request.continue();
+    });
+    const left = await page.evaluate(async () => {
+        const { readChapters } = await import('/reader-core/epub.js'), xhtml = `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>body p { color: red }</style></head><body onload="x()"><script>window.ran = 1</script><p onclick="x()">Text <a href="javascript:x()">link</a></p><iframe src="/"></iframe><img src="a.png" onerror="window.ran = 1"/></body></html>`;
+        const { sections, style } = await readChapters('none', { chapters: [{ file: 'a/b.xhtml', xhtml }] });
+        return [sections[0].innerHTML, style];
+    });
+    assert.doesNotMatch(left[0], /script|iframe|onclick|onerror|javascript/u);
+    assert.match(left[0], /src="\/api\/books\/none\/files\/a\/a\.png"/u);
+    assert.match(left[1], /@scope \(\.s0\) \{\s*:scope p \{ color: red \}/u);
+    assert.deepEqual(problems, []);
+});
+
+test('a note of the old reader is found by its words', { skip }, async t => {
+    const { page, add, call, site, problems } = await openSite(t), book = await add('x.epub', makeEpub());
+    await call('POST', `/books/${book.id}/notes`, { quote: '2.30 The lamp stood by the window', text: '', place: { section: 1, char: 12 } });   // the count is far off
+    await page.goto(`${site}/notes`);
+    await page.waitForSelector('.quote');
+    await page.click('.quote');
+    await page.waitForFunction(() => CSS.highlights.has('notes'));
+    assert.deepEqual(await page.evaluate(() => ['found', 'notes'].map(kind => String([...CSS.highlights.get(kind)][0]))), Array(2).fill('2.30 The lamp stood by the window'));
+    assert.deepEqual(problems, []);
+});
+
+test('books are put in order by dragging, by keys, and the order is undone', { skip }, async t => {
+    const { page, site, add, call, problems, settled } = await openSite(t);
+    for (const title of ['Bir', 'Iki', 'Uc', 'Dort']) await add(`${title}.epub`, makeEpub({ title, chapters: 1, paragraphs: 1 }));
+    await call('PATCH', '/library', { sort: 'title' });
+    await page.goto(site);
+    await page.waitForSelector('.book');
+    const names = () => page.$$eval('.name', list => list.map(name => name.textContent)), middle = async i => { const box = await (await page.$$('.book .cover'))[i].boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+    const drag = async (from, to, end = () => page.mouse.up()) => { await page.mouse.move(...await middle(from)); await page.mouse.down(); await page.mouse.move(...await middle(to), { steps: 3 }); await end(); };
+    assert.deepEqual(await names(), ['Bir', 'Dort', 'Iki', 'Uc']);
+    await drag(0, 2);
+    assert.deepEqual(await names(), ['Dort', 'Iki', 'Bir', 'Uc']);
+    assert.equal(await page.$eval('[aria-label="Kitapları sırala"]', select => select.value), 'own');
+    await settled();
+    await page.reload(); await page.waitForSelector('.book');
+    assert.deepEqual(await names(), ['Dort', 'Iki', 'Bir', 'Uc']);
+    await drag(3, 0, async () => { await page.keyboard.press('Escape'); await page.mouse.up(); });
+    assert.deepEqual(await names(), ['Dort', 'Iki', 'Bir', 'Uc']);
+    await page.focus('.book a');
+    await page.keyboard.down('Shift'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift');
+    assert.deepEqual(await names(), ['Iki', 'Dort', 'Bir', 'Uc']);
+    await page.click('#toast button');
+    assert.deepEqual(await names(), ['Dort', 'Iki', 'Bir', 'Uc']);
+    assert.equal(new URL(page.url()).pathname, '/', 'a drag opens no book');
+    assert.deepEqual(problems, []);
+});
+
+test('the page has its own colour, and every setting of the look works and stays', { skip }, async t => {
+    const { page, add, read, click, problems, settled } = await openSite(t, 1300);
+    const book = await add('x.pdf', makePdf(PAGES.map(lines => lines.map(([text, x, y, size], i) => [text, size || i % 5 !== 1 ? x : x + 15, y, size]))));
+    await read(book);
+    const style = (selector, name) => page.$eval(selector, (element, key) => getComputedStyle(element)[key], name), set = (label, value) => page.$eval(`[aria-label="${label}"]`, (input, next) => { input.value = next; input.dispatchEvent(new Event(input.type === 'range' ? 'input' : 'change', { bubbles: true })); }, value);
+    const choose = value => page.evaluate(wanted => document.querySelector(`[data-text-align=${wanted}]`).click(), value);
+    assert.notEqual(await style('.text', 'backgroundColor'), await style('body', 'backgroundColor'));
+    await click('Ayarlar');
+    for (const [label, value] of [['Yazı Boyutu', '30'], ['Satır Aralığı', '1.5'], ['Paragraf Aralığı', '3'], ['Kenar Boşluğu', '30'], ['Sayfa Genişliği', '600'], ['Yazı Tipi', 'system']]) await set(label, value);
+    await choose('left');
+    const look = async () => [await style('.text', 'fontSize'), await style('.text', 'lineHeight'), await style('.text', 'paddingLeft'), await style('.text', 'maxWidth'), await style('.text p + p', 'marginTop'), await page.evaluate(() => document.documentElement.dataset.align)];
+    assert.deepEqual(await look(), ['30px', '45px', '30px', '600px', '90px', 'left']);
+    await read(book);
+    assert.deepEqual(await look(), ['30px', '45px', '30px', '600px', '90px', 'left']);
+    await click('Ayarlar'); await page.select('[aria-label="PDF Görünümü"]', 'original'); await page.keyboard.press('Escape');
+    await settled();
+    await page.$eval('.originals', element => { element.scrollTop = element.scrollHeight; });
+    await page.waitForFunction(() => document.querySelector('.where').textContent.includes('12 / 12'));
+    await click('Ayarlar'); await page.select('[aria-label="PDF Görünümü"]', 'text');
+    await page.waitForFunction(() => document.querySelector('.where').textContent.includes('12 / 12'));
+    assert.deepEqual(problems.filter(problem => !/fonts\.g/u.test(problem)), []);
+});
+
+test('finds are stepped through, a jump leads back, and the bar tucks away', { skip }, async t => {
+    const { page, add, read, click, where, problems } = await openSite(t), book = await add('x.pdf', makePdf(PAGES));
+    await read(book);
+    const count = () => page.$eval('.find', bar => bar.hidden ? '' : bar.textContent);
+    await page.keyboard.down('Control'); await page.keyboard.press('f'); await page.keyboard.up('Control');
+    await page.type('.book-search input', 'part'); await page.keyboard.press('Enter');
+    assert.match(await count(), /part · 1 \/ 12/u);
+    await page.keyboard.press('F3');
+    assert.match(await count(), /2 \/ 12/u);
+    await page.keyboard.down('Shift'); await page.keyboard.press('F3'); await page.keyboard.press('F3'); await page.keyboard.up('Shift');
+    assert.match(await count(), /12 \/ 12/u);
+    await page.keyboard.press('Escape');
+    assert.equal(await count(), '');
+    await page.keyboard.press('g'); await page.type('dialog input[type=number]', '8'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.where').textContent.includes('8 / 12'));
+    await page.click('.link-return-toast');
+    await page.waitForFunction(() => !document.querySelector('.where').textContent.includes('8 / 12'));
+    const shown = () => page.$eval('.head', head => head.classList.contains('shown'));
+    await page.$eval('.head', head => head.classList.remove('shown'));
+    const at = async part => { const box = await (await page.$('.view')).boundingBox(); await page.mouse.click(box.x + box.width * part, box.y + box.height / 2); };
+    await at(0.5); assert.equal(await shown(), true);
+    await new Promise(resolve => setTimeout(resolve, 500)); await at(0.5); assert.equal(await shown(), false);
+    await at(0.06); assert.equal(await shown(), false, 'the side of the page is not its middle');
+    assert.deepEqual(problems, []);
+});
+
+test('coming back to the tab goes to where another device read on', { skip }, async t => {
+    const { page, add, read, call, where, problems, settled } = await openSite(t), book = await add('x.pdf', makePdf(PAGES));
+    await read(book);
+    await page.$eval('.view', view => view.scrollBy(0, 900)); await settled();
+    const mine = await where(), { place, revision, device } = (await call('GET', `/books/${book.id}/position`)).json;
+    assert.match(device.name, /Chrome/u);
+    const there = await page.evaluate(() => [...document.querySelectorAll('.text p')].find(p => p.textContent.includes('6-9')).id);
+    assert.equal((await call('PUT', `/books/${book.id}/position`, { place: { block: there, char: 0 }, progress: 50, revision, device: { id: 'phone', name: 'telefon' } })).status, 200);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(() => document.querySelector('.where').textContent.includes('6 / 12'));
+    assert.match(await page.$eval('#toast', toast => toast.textContent), /telefon/u);
+    await page.click('#toast button');
+    await page.waitForFunction(text => document.querySelector('.where').textContent === text, {}, mine);
+    assert.ok(place.block);
+    assert.deepEqual(problems, []);
+});
+
+test('the chat answers beside the book, shows its sources there, and its change is undone', { skip }, async t => {
+    const { accounts, model } = await fauxAccounts(t), { page, add, read, click, store, problems } = await openSite(t, 1300, { accounts }), book = await add('x.epub', makeEpub());
+    let command = `grep -n '2.30 ' books/*.txt`, asked = '', at = 0;
+    model.setResponses([
+        context => { asked = context.messages.at(-1).content.map(part => part.text).join(''); return fauxAssistantMessage(fauxToolCall('bash', { command })); },
+        context => { at = Number(/(\d+):2\.30/u.exec(context.messages.at(-1).content[0].text)[1]); return fauxAssistantMessage(fauxToolCall('bash', { command: `sql "UPDATE books SET to_read = 1"` })); },
+        () => fauxAssistantMessage(`**Lamba** burada [B1:${at}].\n\n- <img src=x onerror=alert(1)>\n- iki\n\n| a | b |\n|---|---|\n| 1 | 2 |`)
+    ]);
+    await read(book);
+    await click('Kitapla sohbet');
+    await page.waitForSelector('#ai-send:not(:disabled), #ai-question');
+    await page.type('#ai-question', 'Lamba nerede?'); await page.keyboard.press('Enter');
+    await page.waitForSelector('.ai-inline-cite');
+    assert.match(asked, /On the screen: "[\s\S]*Lamba nerede\?$/u);
+    assert.deepEqual(await page.$eval('.ai-answer', element => [element.querySelector('strong').textContent, element.querySelectorAll('li').length, element.querySelectorAll('img').length, element.querySelector('td').textContent]), ['Lamba', 2, 0, '1']);
+    await page.click('.ai-inline-cite');
+    await page.waitForFunction(() => CSS.highlights.has('found') && [...CSS.highlights.get('found')][0].toString().startsWith('2.30'));
+    assert.match(await page.$eval('.where', element => element.textContent), /Chapter 2/u);
+    assert.equal(store.book(book.id).to_read, 1);
+    await page.click('.ai-msg-undo');
+    await page.waitForFunction(() => !document.querySelector('.ai-msg-undo'));
+    assert.equal(store.book(book.id).to_read, 0);
+    await page.$eval('#ai-new-chat', button => button.click()); await page.$eval('#ai-chat-list button', button => button.click());
+    await page.waitForSelector('.ai-inline-cite');
+    assert.equal(await page.$eval('.ai-user', element => element.textContent), 'Lamba nerede?');
+    assert.deepEqual(problems, []);
+});
+
+test('a printed page is made larger and smaller around the mouse, and stays sharp', { skip }, async t => {
+    const { page, add, read, click, settled, problems } = await openSite(t, 1300), book = await add('x.pdf', makePdf(PAGES));
+    await read(book);
+    await click('Ayarlar'); await page.evaluate(() => { const views = document.querySelector('.pdf-view-setting select'); views.value = 'original'; views.dispatchEvent(new Event('change')); }); await page.keyboard.press('Escape');
+    await settled();
+    const size = () => page.$eval('.printed', sheet => sheet.offsetWidth), under = () => page.evaluate(() => { const sheet = document.elementsFromPoint(500, 400).find(element => element.matches('.printed')), box = sheet.getBoundingClientRect(); return [sheet.firstChild.alt, (500 - box.left) / box.width, (400 - box.top) / box.height]; });
+    const [name, across, down] = await under(), first = await size();
+    await page.mouse.move(500, 400); await page.keyboard.down('Control');
+    for (let i = 0; i < 6; i += 1) await page.mouse.wheel({ deltaY: -60 });
+    await page.keyboard.up('Control');
+    assert.ok(await size() > first * 2);
+    const now = await under();
+    assert.equal(now[0], name); near(now[1], across, 0.02); near(now[2], down, 0.02);
+    await page.waitForSelector('.piece');
+    assert.ok(await page.evaluate(() => { const piece = document.querySelector('.piece'); return Math.abs(piece.naturalWidth - piece.offsetWidth) < 3; }), 'one dot of the picture for one of the screen');
+    await click('PDF uzaklaştır (Ctrl -)'); const smaller = await size();
+    await page.keyboard.down('Control'); await page.keyboard.press('0'); await page.keyboard.up('Control');
+    assert.ok(await size() < smaller && await page.$eval('.printed', sheet => sheet.offsetHeight <= innerHeight));
+    assert.equal(await page.$eval('.view', view => view.parentElement.offsetHeight), 0);
+    assert.deepEqual(problems, []);
+});
+
+/** Silence of `ms`, as a WAV file. */
+function silence(ms) { const size = 8 * ms, file = Buffer.alloc(44 + size, 128); file.write('RIFF'); file.writeUInt32LE(36 + size, 4); file.write('WAVEfmt ', 8); [[16, 16, 4], [1, 20, 2], [1, 22, 2], [8000, 24, 4], [8000, 28, 4], [1, 32, 2], [8, 34, 2]].forEach(([value, at, bytes]) => file.writeUIntLE(value, at, bytes)); file.write('data', 36); file.writeUInt32LE(size, 40); return file.toString('base64'); }
+
+test('it reads aloud from the place, marks each word, waits, goes on and follows', { skip }, async t => {
+    const asked = [], speech = { voices: async () => [{ name: 'tr-TR-EmelNeural', locale: 'tr-TR' }, { name: 'en-US-AvaNeural', locale: 'en-US' }], say: async (text, voice) => { asked.push([text, voice]); const words = [...text.matchAll(/\S+/gu)].map((word, i) => [word.index, i * 25]); return { audio: silence(words.length * 25 + 50), words }; } };
+    const { page, add, read, click, problems } = await openSite(t, 1000, { speech }), book = await add('x.epub', makeEpub());
+    await read(book);
+    await page.$eval('.view', view => view.scrollBy(0, 1500)); await new Promise(resolve => setTimeout(resolve, 200));
+    const word = () => page.evaluate(() => String([...CSS.highlights.get('word') || []][0] || '')), top = () => scrolled(page), start = await top();
+    await click('Sesli Oku');
+    await page.waitForFunction(() => CSS.highlights.has('word'));
+    assert.equal(asked[0][1], 'en-US-AvaNeural', 'the voice speaks the language of the book');
+    assert.ok(asked[0][0].length < 300 && await page.$('.spoken'));
+    await page.waitForFunction(from => document.querySelector('.view').scrollTop > from + 300, {}, start);   // it has read on, and the page went along
+    await click('Sesli okumayı duraklat'); await new Promise(resolve => setTimeout(resolve, 150));
+    const paused = await word(); await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(await word(), paused);
+    await click('Sesli okumayı sürdür');
+    await page.$eval('.view', view => { view.scrollTop = 0; }); await new Promise(resolve => setTimeout(resolve, 600));
+    assert.ok(await top() < 50, 'the reader has scrolled away and is left alone');
+    await page.evaluate(() => { window.asked = [...document.querySelectorAll('.text p')].find(p => p.getBoundingClientRect().top > 200); });
+    const box = await page.evaluate(() => { const rect = window.asked.getBoundingClientRect(); return [rect.left + 120, rect.top + 14]; });
+    await page.mouse.click(...box);
+    await page.waitForFunction(() => document.querySelector('.spoken') === window.asked, { timeout: 4000 });
+    await click('Sonraki paragraf');
+    await page.waitForFunction(() => document.querySelector('.spoken')?.previousElementSibling === window.asked, { timeout: 4000 });
+    await click('Sesli okumayı bitir');
+    assert.equal(await page.$('.spoken'), null);
+    assert.deepEqual(problems, []);
+});
+
+test('a dragged cover never stays behind', { skip }, async t => {
+    const { page, site, add, problems } = await openSite(t);
+    for (const title of ['Bir', 'Iki']) await add(`${title}.epub`, makeEpub({ title, chapters: 1, paragraphs: 1 }));
+    await page.goto(site); await page.waitForSelector('.book');
+    const lift = async () => { const box = await (await page.$('.book .cover')).boundingBox(); await page.mouse.move(box.x + 40, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + 90, box.y + 60, { steps: 3 }); assert.ok(await page.$('.ghost')); };
+    await lift();
+    await page.evaluate(() => dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, buttons: 0, clientX: 300, clientY: 300 })));   // the button was let go where nobody heard it
+    assert.equal(await page.$('.ghost'), null);
+    await page.mouse.up(); await lift();
+    await page.evaluate(() => document.querySelector('.book a').click());
+    await page.waitForSelector('.view');
+    assert.equal(await page.$('.ghost'), null);
+    await page.mouse.up();
+    assert.deepEqual(problems, []);
+});
+
+test('the PDF moves with the text without a jump, and stands page by page where the text does', { skip }, async t => {
+    const { page, add, read } = await openSite(t), book = await add('x.pdf', makePdf(PAGES));
+    await read(book);
+    const moves = await page.evaluate(async () => {
+        const text = document.querySelector('.view'), pdf = document.querySelector('.originals'), out = [];
+        for (let i = 0; i < 120; i += 1) { const [a, b] = [text.scrollTop, pdf.scrollTop]; text.scrollTop += 40; await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); if (text.scrollTop > a) out.push(pdf.scrollTop - b); }
+        return { largest: Math.max(...out), all: out.reduce((sum, value) => sum + value, 0), sheet: document.querySelector('.printed').offsetHeight };
+    });
+    assert.ok(moves.all > moves.sheet && moves.largest < 0.5 * moves.sheet, JSON.stringify(moves));
+    await page.evaluate(() => document.querySelector('[data-mode="paged"]').click());
+    const shown = () => page.$$eval('.printed', sheets => sheets.map((sheet, i) => sheet.offsetHeight ? i + 1 : 0).filter(Boolean));
+    await page.waitForFunction(() => [...document.querySelectorAll('.printed')].filter(sheet => sheet.offsetHeight).length === 1);
+    // The page scrolls to its end; only a push from there brings the next one.
+    const [before] = await shown(), wait = ms => new Promise(done => setTimeout(done, ms)), top = () => page.$eval('.view', view => view.scrollTop), printed = () => page.$eval('.originals', element => element.scrollTop);
+    await page.mouse.move(await page.$eval('.view', view => view.getBoundingClientRect().left + 200), 400);
+    await page.$eval('.view', view => { view.scrollTop = 0; }); await wait(300);
+    const start = await printed();
+    await page.mouse.wheel({ deltaY: 120 }); await wait(400);
+    assert.ok(await top() > 0); assert.deepEqual(await shown(), [before]);
+    await page.$eval('.view', view => { view.scrollTop = view.scrollHeight; }); await wait(400);
+    assert.deepEqual(await shown(), [before]); assert.ok(await printed() >= start);
+    await page.mouse.wheel({ deltaY: 120 }); await wait(400);
+    assert.deepEqual([await shown(), await top()], [[before + 1], 0]);
+    await page.mouse.wheel({ deltaY: -120 }); await wait(400);
+    assert.deepEqual(await shown(), [before]); assert.ok(await top() > 0);
+    await page.evaluate(() => document.querySelector('[data-mode="scroll"]').click());
+    await page.waitForFunction(() => [...document.querySelectorAll('.printed')].every(sheet => sheet.offsetHeight));
+});

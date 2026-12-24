@@ -1,0 +1,166 @@
+/* Oversized tables, images and equations in paged mode, zoom/pan modal, and special EPUB chapter styles. */
+.reader-object-toolbar { display: none; }
+:root[data-mode=paged] .reader-object-shell,
+.reader-object-dialog .reader-object-shell {
+    display: grid;
+    grid-template-rows: 36px minmax(0, 1fr);
+    box-sizing: border-box;
+    height: var(--reader-object-height);
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    break-inside: avoid-column;
+}
+:root[data-mode=paged] .reader-object-toolbar,
+.reader-object-dialog .reader-object-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    box-sizing: border-box;
+    height: 36px;
+    padding: 2px;
+}
+.reader-object-expand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    background: var(--page);
+    color: var(--ink);
+    cursor: pointer;
+}
+.reader-object-expand:hover { background: var(--sheet); }
+.reader-object-expand:focus-visible,
+.reader-object-viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+:root[data-mode=paged] .reader-object-viewport,
+.reader-object-dialog .reader-object-viewport {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-x pan-y;
+    scrollbar-gutter: stable;
+}
+.reader-object-dialog .reader-object-viewport { cursor: grab; }
+.reader-object-dialog .reader-object-viewport[data-dragging=true] { cursor: grabbing; user-select: none; }
+:root[data-mode=paged] .reader-object-viewport img,
+:root[data-mode=paged] .reader-object-viewport svg,
+.reader-object-dialog .reader-object-viewport img,
+.reader-object-dialog .reader-object-viewport svg { max-height: none; height: auto; object-fit: contain; }
+.reader-object-content[data-zoomed=true] img { max-width: none; }
+.reader-object-content { display: inline-block; min-width: 100%; }
+
+.reader-object-placeholder {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: var(--reader-object-height);
+    break-inside: avoid-column;
+}
+
+dialog.reader-object-dialog {
+    position: fixed;
+    inset: 12px;
+    box-sizing: border-box;
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 24px);
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    color: var(--ink);
+    background: var(--page);
+    font: inherit;
+    overflow: hidden;
+    text-align: initial;
+}
+dialog.reader-object-dialog::backdrop { background: rgb(0 0 0 / .65); }
+dialog.reader-object-dialog .reader-object-shell {
+    height: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+}
+.object-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 4px 6px;
+    border-bottom: 1px solid var(--rule);
+}
+.object-dialog-title { font-size: 14px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.object-dialog-controls { display: flex; align-items: center; gap: 4px; flex: none; }
+.object-dialog-controls .round { width: 40px; height: 40px; }
+.object-zoom-reset {
+    min-height: 36px;
+    min-width: 54px;
+    padding: 2px 8px;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: none;
+    color: var(--soft);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+:root[data-mode=paged] [data-reader-layout-height] { max-height: var(--reader-layout-height); }
+:root[data-mode=paged] [data-reader-layout-part] { break-inside: avoid-column; break-after: avoid-column; }
+:root[data-mode=paged] [data-reader-layout-part="end"] { break-after: auto; }
+:root[data-mode=paged] .epub h1,
+:root[data-mode=paged] .epub h2,
+:root[data-mode=paged] .epub h3,
+:root[data-mode=paged] .epub h4,
+:root[data-mode=paged] .epub h5,
+:root[data-mode=paged] .epub h6 { break-after: avoid-column; }
+
+.epub .chapter.missing .missing-chapter {
+    color: var(--soft);
+    font-style: italic;
+    padding: 1.5em 1em;
+    border: 1px dashed var(--rule);
+    border-radius: 8px;
+    text-align: center;
+}
+.epub-footnote { font-size: 0.92em; color: var(--soft); border-inline-start: 2px solid var(--rule); padding-inline-start: 0.8em; margin-block: 0.8em; }
+.epub-footnote-dialog { font: var(--size)/var(--line) var(--font); color: var(--ink); }
+.epub-footnote-dialog .epub-footnote { color: inherit; border: 0; padding: 0; margin: 0; }
+.epub .chapter[data-reader-layout-type="pre-paginated"] {
+    position: relative;
+    width: var(--page-width, auto);
+    min-height: var(--page-height, auto);
+    margin-inline: auto;
+    overflow: hidden;
+    break-after: column;
+}
+.epub .chapter[data-writing-mode^="vertical"] {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    max-block-size: 100%;
+    overflow-x: auto;
+}
+.epub .chapter[data-writing-mode="vertical-lr"] { writing-mode: vertical-lr; }
+.epub .chapter[data-writing-mode="sideways-rl"] { writing-mode: sideways-rl; }
+.epub .chapter[data-writing-mode="sideways-lr"] { writing-mode: sideways-lr; }
+.epub .chapter[data-direction="rtl"] { direction: rtl; }
+
+@media (max-width: 700px) {
+    dialog.reader-object-dialog { inset: 8px; width: calc(100vw - 16px); height: calc(100dvh - 16px); padding: 6px; }
+    .object-dialog-controls .round { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .reader-object-dialog, .reader-object-viewport { scroll-behavior: auto; }
+}

@@ -1,0 +1,12 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@import "./base.css";
+@import "./library.css";
+@import "./reader.css";
+@import "./chat.css";
+@import "./objects.css";
+@import "./admin.css";
+@import "./wiki.css";
+@import "./calls.css";
+@import "./screens.css";

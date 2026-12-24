@@ -1,0 +1,260 @@
+// Page read-aloud controller: reuses web/aloud.js & web/spoken.js inside a Shadow DOM toolbar without touching host DOM.
+import { Aloud } from './core/aloud.js';
+import { letterAt, rangeOf } from './core/text.js';
+import { icon } from './core/ui.js';
+import { findArticle } from './article.js';
+import { createSpeechBridge } from './speech-bridge.js';
+import { t } from './words.js';
+
+const SELECTION_ROOT = 'p,li,dd,dt,blockquote,pre,figcaption,td,th,h1,h2,h3,h4,h5,h6,div,section,article,main';
+
+const STYLE = `
+:host { all: initial; }
+.box { position: fixed; z-index: 2147483646; display: none; pointer-events: none; box-sizing: border-box;
+    border: 1px dashed; border-radius: 2px; }
+.bar { position: fixed; z-index: 2147483647; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 4px;
+    max-width: calc(100vw - 32px); box-sizing: border-box; padding: 6px 10px 6px 6px; border-radius: 32px;
+    background: #1f1f1f; color: #f5f5f5; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    font: 13px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: dark; }
+button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0;
+    border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+button:disabled { opacity: 0.4; cursor: default; }
+.icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.play { width: 44px; height: 44px; background: linear-gradient(135deg, #FF9800 0%, #FF5722 100%); color: #fff;
+    box-shadow: 0 4px 15px rgba(255, 152, 0, 0.4); transition: transform 0.3s; }
+.play:hover:not(:disabled) { background: linear-gradient(135deg, #FF9800 0%, #FF5722 100%); transform: scale(1.06); }
+.play[data-state="playing"] { box-shadow: 0 0 0 4px rgba(255, 152, 0, 0.35), 0 4px 15px rgba(255, 152, 0, 0.4); }
+.play[aria-busy="true"] .icon { animation: spin 1s linear infinite; }
+.play .icon { width: 22px; height: 22px; }
+select { min-width: 0; height: 30px; padding: 0 4px; border: 1px solid #484848; border-radius: 8px;
+    background: #2a2a2a; color: inherit; font: inherit; }
+.speed { flex: none; width: 70px; }
+.engine { flex: none; max-width: 170px; }
+.voice { flex: 1 1 auto; max-width: 220px; }
+:focus-visible { outline: 2px solid #FF9800; outline-offset: 2px; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .play, .play[aria-busy="true"] .icon { transition: none; animation: none; } }
+`;
+
+function findText(text) {
+    const wanted = text.replace(/\s+/gu, '').slice(0, 80);
+    if (!wanted) return;
+    const places = [];
+    let joined = '';
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode());) {
+        for (let i = 0; i < node.data.length; i++) {
+            if (/\s/u.test(node.data[i])) continue;
+            places.push([node, i]);
+            joined += node.data[i];
+        }
+    }
+    const at = joined.indexOf(wanted);
+    if (at < 0) return;
+    const range = document.createRange();
+    range.setStart(...places[at]);
+    const [end, offset] = places[at + wanted.length - 1];
+    range.setEnd(end, offset + 1);
+    document.getSelection().removeAllRanges();
+    document.getSelection().addRange(range);
+}
+
+function firstWordOnScreen(blocks) {
+    const bounds = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    let best = [], run = [];
+    for (const block of blocks) {
+        const rect = block.getBoundingClientRect();
+        if (rect.bottom > bounds.top && rect.top < bounds.bottom) run.push(block);
+        else run = [];
+        if (run.length > best.length) best = [...run];
+    }
+    const range = document.createRange();
+    for (const block of best) {
+        const index = blocks.indexOf(block);
+        const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+        for (let node; (node = walker.nextNode());) {
+            if (!node.textContent.trim() || node.parentElement?.closest('[aria-hidden="true"]')) continue;
+            for (const match of node.textContent.matchAll(/\S+/gu)) {
+                range.setStart(node, match.index);
+                range.setEnd(node, match.index + match[0].length);
+                const rect = range.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0 && rect.top >= bounds.top && rect.bottom <= bounds.bottom && rect.left >= bounds.left && rect.right <= bounds.right) {
+                    return { index, char: letterAt(block, node, match.index) };
+                }
+            }
+        }
+    }
+    return blocks.length ? { index: 0, char: 0 } : null;
+}
+
+export function createPlayer({ storage = null, speech: speechOverride = null, notify = null } = {}) {
+    const host = document.createElement('reader-speech');
+    const shadow = host.attachShadow({ mode: 'open' });
+    const style = document.createElement('style'); style.textContent = STYLE;
+    const box = document.createElement('div'); box.className = 'box';
+    const bar = document.createElement('div'); bar.className = 'bar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', t('extensionUi.toolbarAria'));
+    const mkBtn = (cls, label, ic) => {
+        const btn = document.createElement('button'); btn.type = 'button'; btn.className = cls;
+        btn.title = label; btn.setAttribute('aria-label', label);
+        if (ic) btn.append(icon(ic));
+        return btn;
+    };
+    const play = mkBtn('play', t('reader.readAloud'));
+    const previous = mkBtn('prev', t('tts.prevParagraph'), 'prevTrack');
+    const next = mkBtn('next', t('tts.nextParagraph'), 'nextTrack');
+    const speed = document.createElement('select'); speed.className = 'speed'; speed.title = t('tts.speed'); speed.setAttribute('aria-label', t('tts.speed'));
+    const engine = document.createElement('select'); engine.className = 'engine'; engine.title = t('tts.source'); engine.setAttribute('aria-label', t('tts.source')); engine.hidden = true;
+    const voice = document.createElement('select'); voice.className = 'voice'; voice.title = t('tts.voice'); voice.setAttribute('aria-label', t('tts.voice'));
+    const close = mkBtn('close', t('tts.stop'), 'close');
+    bar.append(play, previous, next, speed, engine, voice, close);
+    shadow.append(style, box, bar);
+
+    const speech = speechOverride || (typeof chrome !== 'undefined' && typeof chrome.runtime?.connect === 'function' ? createSpeechBridge() : null);
+    let marked = null, frame = 0, growing = false;
+    const life = new AbortController();
+
+    function placeBox() {
+        let rect = marked?.isConnected ? marked.getBoundingClientRect() : null;
+        if (rect && !rect.width) { const r = document.createRange(); r.selectNodeContents(marked); rect = r.getBoundingClientRect(); }
+        if (!rect?.width) { box.style.display = 'none'; return; }
+        Object.assign(box.style, {
+            display: 'block', left: `${rect.left - 3}px`, top: `${rect.top - 3}px`,
+            width: `${rect.width + 6}px`, height: `${rect.height + 6}px`, borderColor: getComputedStyle(marked).color
+        });
+    }
+    const followBox = () => { if (marked && !frame) frame = requestAnimationFrame(() => { frame = 0; placeBox(); }); };
+    document.addEventListener('scroll', followBox, { capture: true, passive: true, signal: life.signal });
+    addEventListener('resize', followBox, { passive: true, signal: life.signal });
+
+    const reader = {
+        text: document.body,
+        view: {
+            blocks: [],
+            blockAt: el => reader.view.blocks.find(b => b === el || b.contains(el)) || null,
+            placeAt({ x, y }) {
+                const caret = document.caretPositionFromPoint?.(x, y);
+                const node = caret?.offsetNode;
+                const offset = caret?.offset ?? 0;
+                const range = !node && document.caretRangeFromPoint?.(x, y);
+                const textNode = node || range?.startContainer;
+                const textOffset = node ? offset : (range?.startOffset ?? 0);
+                if (textNode?.nodeType !== 3) return null;
+                const block = reader.view.blockAt(textNode.parentElement);
+                if (!block) return null;
+                const before = block.textContent.slice(0, letterAt(block, textNode, textOffset));
+                return { index: reader.view.blocks.indexOf(block), char: before.length - /\S*$/u.exec(before)[0].length };
+            }
+        },
+        get place() { return firstWordOnScreen(reader.view.blocks); },
+        sees(range) {
+            const rect = range.getBoundingClientRect();
+            if (!rect.width && !rect.height) return true;
+            if (rect.top < 0 || rect.bottom > innerHeight || rect.left < -1 || rect.right > innerWidth + 1) return false;
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            const parent = range.startContainer.parentElement;
+            if (!hit) return false;
+            if (parent?.contains(hit) || hit.contains(range.startContainer)) return true;
+            const layer = parent?.closest('.textLayer');
+            return Boolean(layer) && hit.closest('.textLayer') === layer;
+        },
+        follow({ index, char }) {
+            const block = reader.view.blocks[index];
+            if (!block) return;
+            const rect = rangeOf(block, char, char + 1).getBoundingClientRect();
+            const by = rect.top - innerHeight / 3;
+            if (Math.abs(by) < 1) return;
+            const y = scrollY;
+            scrollBy({ top: by, behavior: 'instant' });
+            if (scrollY === y) block.scrollIntoView({ block: 'center', behavior: 'instant' });
+            placeBox();
+        },
+        more(at, signal) {
+            if (!growing || !at) return null;
+            return new Promise(resolve => {
+                const startLen = document.body.textContent.length, since = Date.now();
+                let lastLen = startLen;
+                const timer = setInterval(() => {
+                    const now = document.body.textContent.length;
+                    if (signal.aborted) { clearInterval(timer); return resolve(null); }
+                    if (now > startLen && (now - startLen >= 300 || now === lastLen)) {
+                        clearInterval(timer);
+                        const prevBlock = reader.view.blocks[at.index];
+                        const fresh = findArticle(document).blocks;
+                        reader.view.blocks = fresh;
+                        const idx = fresh.indexOf(prevBlock);
+                        if (idx >= 0) {
+                            const nextWord = prevBlock.textContent.slice(at.char).match(/^\S+\s+(\S)/u);
+                            if (nextWord) return resolve({ index: idx, char: at.char + nextWord.index + nextWord[0].length - 1 });
+                            if (fresh[idx + 1]) return resolve({ index: idx + 1, char: 0 });
+                        }
+                        const following = fresh.findIndex(b => prevBlock?.isConnected && (prevBlock.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+                        return resolve(following >= 0 ? { index: following, char: 0 } : null);
+                    }
+                    lastLen = now;
+                    if (Date.now() - since > 15000) { clearInterval(timer); resolve(null); }
+                }, 700);
+            });
+        }
+    };
+
+    const aloud = new Aloud(reader, {
+        signal: life.signal,
+        storage: storage || { get: (_, fallback) => fallback, set: () => {} },
+        speech,
+        markBlock: block => { marked = block; placeBox(); },
+        notify: notify || (msg => console.warn('Ink Reader:', msg)),
+        controls: { toggle: play, prevBtn: previous, nextBtn: next, stopBtn: null, speed, source: engine, sourceRow: engine, voice }
+    });
+
+    function selectionPlace(blocks) {
+        const sel = document.getSelection();
+        if (!sel?.rangeCount || sel.isCollapsed) return null;
+        const range = sel.getRangeAt(0);
+        const container = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+        const block = blocks.find(b => b === container || b.contains(container));
+        if (block) return { block, char: letterAt(block, range.startContainer, range.startOffset), inside: true };
+        const fallback = container?.closest?.(SELECTION_ROOT) || document.body;
+        return { block: fallback, char: letterAt(fallback, range.startContainer, range.startOffset), inside: false };
+    }
+
+    function begin(fromSelection = false) {
+        const pdf = document.contentType === 'application/pdf' ? document.querySelector('.reader-pdf-text') : null;
+        const article = pdf ? { blocks: [...pdf.querySelectorAll('.reader-pdf-block')].length ? [...pdf.querySelectorAll('.reader-pdf-block')] : [pdf] } : findArticle(document);
+        const picked = selectionPlace(article.blocks);
+        growing = !pdf && !(picked && !picked.inside);
+        reader.view.blocks = growing || pdf ? article.blocks : [picked.block];
+        if (!host.isConnected) document.documentElement.append(host);
+        if (picked) {
+            document.getSelection().removeAllRanges();
+            void aloud.read({ index: Math.max(0, reader.view.blocks.indexOf(picked.block)), char: picked.char });
+            return;
+        }
+        if (fromSelection) return;
+        const start = firstWordOnScreen(reader.view.blocks);
+        if (!start && reader.view.blocks.length) reader.view.blocks[0].scrollIntoView({ block: 'center', behavior: 'instant' });
+        void aloud.read(start || { index: 0, char: 0 });
+    }
+
+    close.addEventListener('click', () => run('stop'));
+
+    function run(order) {
+        const { command, text } = typeof order === 'string' ? { command: order } : order;
+        if (text && document.getSelection()?.isCollapsed !== false) findText(text);
+        if (command === 'stop') {
+            aloud.stop();
+            marked = null;
+            box.style.display = 'none';
+            host.remove();
+            return;
+        }
+        if (command === 'toggle' && aloud.state !== 'idle') {
+            const sel = document.getSelection();
+            if (sel && !sel.isCollapsed) return begin(true);
+            return aloud.press();
+        }
+        return begin(command === 'start');
+    }
+
+    return run;
+}
