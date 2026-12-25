@@ -30,7 +30,7 @@ export function BookCover({ book, tone = 0 }) {
     );
 }
 
-export function ProgressIndicator({ book }) {
+function ProgressIndicator({ book }) {
     const percent = Math.round(readingPercent(book));
     return (
         <>

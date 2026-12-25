@@ -5,7 +5,6 @@ let handlers = {
     who: () => ({}),
     chat: null,
     uploadFiles: () => {},
-    mountAccountsPanel: null,
     attachModelMenu: null
 };
 
@@ -17,11 +16,12 @@ export const go = path => handlers.go(path);
 export const openPlace = target => handlers.openPlace(target);
 export const who = () => handlers.who();
 export const uploadFiles = files => handlers.uploadFiles(files);
-export const mountAccountsPanel = (container, props) => handlers.mountAccountsPanel?.(container, props);
 export const attachModelMenu = (select, options) => handlers.attachModelMenu?.(select, options);
 export const chat = {
     get opened() { return Boolean(handlers.chat?.opened); },
     open(options) { return handlers.chat?.open(options); },
     close() { return handlers.chat?.close(); },
+    /** The reader stands somewhere else now. */
+    look() { handlers.chat?.look(); },
     talk(options) { return handlers.chat?.talk?.(options); }
 };

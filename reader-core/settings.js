@@ -27,7 +27,7 @@ const SLIDERS = [
     ['padding', 'settings.sidePadding', 0, 200, 10, 'px'],
     ['paragraph', 'settings.paragraphSpacing', 0, 5, 0.1, 'em']
 ];
-export const PDF_VIEWS = { text: 'settings.pdfViewTextOnly', right: 'settings.pdfViewTextRight', left: 'settings.pdfViewTextLeft', original: 'settings.pdfViewOriginalOnly' };
+const PDF_VIEWS = { text: 'settings.pdfViewTextOnly', right: 'settings.pdfViewTextRight', left: 'settings.pdfViewTextLeft', original: 'settings.pdfViewOriginalOnly' };
 
 const BASE = { side: '#181818', page: '#333333', ink: '#cca922', original: false, font: 'Inter', size: 24, line: 2, width: 900, padding: 80, paragraph: 1.5, align: 'book', mode: 'scroll', pdf: 'right', share: 0.535, sourceShare: 0.3 };
 const DEVICES = {

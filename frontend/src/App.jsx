@@ -1,13 +1,12 @@
 // Application shell: auth gate, History router, shared reader-core bridge, Chat lifecycle, and global upload queue.
 import { useCallback, useEffect, useRef } from 'react';
-import { Chat } from '../../reader-core/chat.js';
 import { connectBridge } from '../../reader-core/bridge.js';
 import { useAuth } from './hooks/useAuth.js';
 import { useLocale } from './hooks/useLocale.js';
 import { useRoute } from './hooks/useRoute.js';
 import { useUploadQueue } from './hooks/useUploadQueue.js';
 import { SignInOverlay } from './components/auth/SignInOverlay.jsx';
-import { mountAccountsPanel } from './components/chat/AccountsPanel.jsx';
+import { ChatDrawer } from './components/chat/ChatDrawer.jsx';
 import { attachModelMenu } from './components/chat/ModelMenu.jsx';
 import { UploadQueue } from './components/library/UploadQueue.jsx';
 import { AdminPage } from './pages/AdminPage.jsx';
@@ -16,6 +15,7 @@ import { LibraryPage } from './pages/LibraryPage.jsx';
 import { NotesPage } from './pages/NotesPage.jsx';
 import { ReaderPage } from './pages/ReaderPage.jsx';
 import { WikiPage } from './pages/WikiPage.jsx';
+import { MapPage } from './pages/MapPage.jsx';
 
 export function App() {
     useLocale();
@@ -59,6 +59,7 @@ export function App() {
 
     const handleReaderInstance = useCallback(instance => {
         readerRef.current = instance;
+        chatRef.current?.look();
     }, []);
 
     useEffect(() => {
@@ -67,30 +68,25 @@ export function App() {
             openPlace,
             who: () => sessionRef.current || {},
             uploadFiles: files => addFilesRef.current(files),
-            mountAccountsPanel,
             attachModelMenu,
             chat: {
                 get opened() { return Boolean(chatRef.current?.opened); },
                 open: options => chatRef.current?.open(options),
                 close: () => chatRef.current?.close(),
-                talk: options => chatRef.current?.talk?.(options)
+                look: () => chatRef.current?.look(),
+                talk: options => chatRef.current?.talk(options)
             }
         });
-
-        const chat = new Chat({
-            where: () => readerRef.current?.sight() || {},
-            show: openPlace,
-            changed: () => {
-                if (readerRef.current) readerRef.current.refresh();
-                else go(routeRef.current.path);
-            }
-        });
-        chatRef.current = chat;
-        return () => {
-            chat.destroy?.();
-            if (chatRef.current === chat) chatRef.current = null;
-        };
     }, [go, openPlace]);
+
+    const chatWhere = useCallback(() => readerRef.current?.sight() || {}, []);
+    const chatChanged = useCallback(() => {
+        if (readerRef.current) readerRef.current.refresh();
+        else go(routeRef.current.path);
+    }, [go]);
+    const stopReaderSpeech = useCallback(() => {
+        readerRef.current?.aloud?.stop?.();
+    }, []);
 
     useEffect(() => {
         for (const dialog of document.querySelectorAll('dialog')) {
@@ -112,7 +108,7 @@ export function App() {
             page = <NotesPage />;
             break;
         case 'wiki':
-            page = <WikiPage />;
+            page = new URLSearchParams(location.search).has('library') ? <MapPage /> : <WikiPage />;
             break;
         case 'calls':
             page = <CallsPage />;
@@ -128,6 +124,13 @@ export function App() {
     return (
         <>
             {page}
+            <ChatDrawer
+                ref={chatRef}
+                where={chatWhere}
+                show={openPlace}
+                changed={chatChanged}
+                onBeforeSpeak={stopReaderSpeech}
+            />
             <UploadQueue
                 entries={uploads.entries}
                 onCancel={uploads.cancel}

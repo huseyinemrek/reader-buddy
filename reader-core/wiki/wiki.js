@@ -4,12 +4,14 @@ import { locale, onLanguage, t } from '../../frontend/src/i18n/index.js';
 import { attachModelMenu, chat } from '../bridge.js';
 import { fold } from '../fold.js';
 import { modelGroups } from '../model-options.js';
-import { groupSeries, volumeOf } from '../order.js';
+import { volumeOf } from '../order.js';
 import { askConfirm } from '../panels.js';
 import { drawConcepts } from './concepts.js';
 import { drawBook, drawEntry, linker } from './entry.js';
 import { BOOK_PAGE, subjectKey } from './names.js';
-import { entriesOf, limitOf, openPage, topicsOf, weigh } from './volumes.js';
+import { shelfOf } from './shelf.js';
+import { partsOf } from './parts.js';
+import { entriesOf, limitOf, topicsOf, weigh } from './volumes.js';
 import { timeLeft, Work } from './work.js';
 
 const LANGUAGES = ['Türkçe', 'English', 'Deutsch', 'Français', 'Español', 'Italiano', 'Português', 'Русский', 'العربية'];
@@ -51,10 +53,8 @@ class Wiki {
         if (signal.aborted) return;
         await this.choose(home.id, { keep: true });
     }
-    /** What stands on the shelf: series of which two volumes have a wiki as one, every other book by itself. */
     setShelf() {
-        const has = ({ id }) => this.wikis.some(({ book, current }) => current && book === id);
-        this.shelf = groupSeries(this.books).flatMap(({ name, books }) => name && books.filter(has).length > 1 ? [{ id: books[0].id, title: name, series: name, books }] : books.map(book => ({ id: book.id, title: book.title, books: [book] })));
+        this.shelf = shelfOf(this.books, this.wikis);
         this.drawShelf();
     }
     lastRead({ books }) { return Math.max(...books.map(book => (this.wikis.some(({ book: id }) => id === book.id) ? 1e15 : 0) + (book.read || 0))); }
@@ -89,10 +89,10 @@ class Wiki {
 
     // ——— The shelf ———
     drawShelf() {
-        const words = fold(this.filter), items = this.shelf.filter(({ title, books }) => fold(`${title} ${books.map(book => book.title).join(' ')}`).includes(words)), count = ({ books }) => this.wikis.filter(({ book }) => books.some(({ id }) => id === book)).length;
+        const words = fold(this.filter), items = this.shelf.filter(({ title, books }) => fold(`${title} ${books.map(book => book.title).join(' ')}`).includes(words));
         const cover = book => book.cover ? h('img', { src: book.cover, alt: '', loading: 'lazy' }) : h('span', { class: 'wiki-no-cover' }, icon('book'));
-        this.list.replaceChildren(...(items.length ? items.map(item => press([cover(item.books[0]), h('span', {}, item.title, count(item) > 0 && h('small', {}, item.series ? t('wikiView.sharedBy', { count: item.books.length }) : t('wikiView.savedCount', { count: count(item) })))], () => this.choose(item.id), { 'aria-pressed': String(item === this.chosen) })) : [h('p', { class: 'wiki-empty-filter' }, t('wikiView.noBook'))]));
-        this.narrow.replaceChildren(...this.shelf.map(item => h('option', { value: item.id, selected: item === this.chosen }, `${count(item) ? '✓ ' : ''}${item.title}`)));
+        this.list.replaceChildren(...(items.length ? items.map(item => press([cover(item.books[0]), h('span', {}, item.title, item.count > 0 && h('small', {}, item.series ? t('wikiView.sharedBy', { count: item.books.length }) : t('wikiView.savedCount', { count: item.count })))], () => this.choose(item.id), { 'aria-pressed': String(item === this.chosen) })) : [h('p', { class: 'wiki-empty-filter' }, t('wikiView.noBook'))]));
+        this.narrow.replaceChildren(...this.shelf.map(item => h('option', { value: item.id, selected: item === this.chosen }, `${item.count ? '✓ ' : ''}${item.title}`)));
     }
 
     // ——— The wiki ———
@@ -109,8 +109,8 @@ class Wiki {
         this.status = h('div', { class: 'wiki-writing' });
         if (this.settings || !volumes.length) { this.body.replaceChildren(heading, this.status, this.records(), this.form()); this.drawWork(); return; }
         const shown = volumes.map(wiki => ({ wiki, limit: this.limit(wiki) }));
-        Object.assign(this, entriesOf(shown)); this.weights = weigh(this.open, this.alias);
-        this.link = linker(this.open, this.alias, key => this.go(key));
+        Object.assign(this, entriesOf(shown)); this.weights = weigh(this.open);
+        this.link = linker(this.open, key => this.go(key));
         this.stage = h('div');
         const tab = (view, name, label) => press([icon(name), label], () => { this.view = view; this.draw(); }, { 'aria-pressed': String(this.view === view) });
         const bar = h('div', { class: 'wiki-viewbar' }, h('nav', { class: 'wiki-views', 'aria-label': t('wiki.viewLabel') }, tab('pages', 'book', t('wiki.articles')), tab('links', 'network', t('wiki.connections'))),
@@ -125,10 +125,10 @@ class Wiki {
         if (this.view === 'pages') { const article = this.body.querySelector('#wiki-article'); article?.focus({ preventScroll: true }); if (article && article.getBoundingClientRect().top < 0) article.scrollIntoView(); } else this.concepts?.focus();
     }
     drawLinks() {
-        const { open, alias, weights, chosen } = this, found = open.some(({ key }) => key === this.entry) ? this.entry : null;
-        const lead = entry => { const page = entry.volumes.findLast(({ page: own }) => own)?.page; return page?.parts.filter(({ kind }) => kind === 'lead').map(({ text }) => text).join(' ') || entry.volumes[0].facts[0]?.text.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/gu, (_, name, label) => label || name) || ''; };
+        const { open, weights, chosen } = this, found = open.some(({ key }) => key === this.entry) ? this.entry : null;
+        const lead = ({ page }) => { const parts = partsOf(page.body), said = parts.filter(({ kind }) => kind === 'lead'); return (said.length ? said : parts.slice(0, 1)).map(({ text }) => text).join(' '); };
         this.concepts = drawConcepts({
-            open, alias, weights, center: found, title: chosen.title, series: Boolean(chosen.series), leadOf: lead, typeOf: entry => entry.volumes.findLast(({ page }) => page)?.page.type || entry.topic,
+            open, weights, center: found, title: chosen.title, series: Boolean(chosen.series), leadOf: lead, typeOf: entry => entry.page.type || entry.topic,
             image: entry => { const home = entry.volumes.findLast(({ picture }) => picture); return home && `/api/books/${home.wiki.book}/wiki/pictures/${encodeURIComponent(home.article)}?v=${home.picture}`; },
             go: key => { this.entry = key; this.draw(); this.concepts.focus(); }, read: key => { this.view = 'pages'; this.go(key); }
         });
@@ -138,7 +138,7 @@ class Wiki {
     drawPages() {
         const { open, chosen, volumes } = this, topics = topicsOf(open, this.story), books = chosen.series ? volumes : volumes.filter(({ own }) => own);
         if (!open.length) { this.stage.replaceChildren(this.nothing()); return; }
-        const asked = this.entry, there = open.find(({ key }) => key === (this.alias.get(asked) || asked)), book = books.find(({ book: id }) => asked === `${BOOK_PAGE}${id}`);
+        const asked = this.entry, there = open.find(({ key }) => key === asked), book = books.find(({ book: id }) => asked === `${BOOK_PAGE}${id}`);
         const entry = there || (!book && open.reduce((a, b) => this.weights.get(b.key) > this.weights.get(a.key) ? b : a)), current = book ? asked : entry.key;
         const item = (key, title) => press(title, () => this.go(key), { 'aria-pressed': String(key === current) });
         const sections = [...(books.length ? [{ title: t('wikiView.books'), items: books.map(wiki => [`${BOOK_PAGE}${wiki.book}`, wiki.title]) }] : []), ...topics.map(({ title, entries }) => ({ title, items: entries.map(({ key, title: name }) => [key, name]) }))];
@@ -150,13 +150,13 @@ class Wiki {
         const jump = h('select', { id: 'wiki-jump', 'aria-label': t('wiki.choosePage'), onchange: () => this.go(jump.value) }, sections.map(({ title, items }) => h('optgroup', { label: title }, items.map(([key, name]) => h('option', { value: key, selected: key === current }, name)))));
         const back = this.trail.at(-1), backTitle = back && (open.find(({ key }) => key === back)?.title || volumes.find(({ book: id }) => back.endsWith(id))?.title);
         const view = {
-            alias: this.alias, link: this.link, wikiOf: id => volumes.find(({ book: own }) => own === id), series: chosen.series, numberOf: wiki => this.numberOf(wiki), bar: item_ => this.pageBar(item_), bookBar: wiki => this.bookBar(wiki),
+            link: this.link, wikiOf: id => volumes.find(({ book: own }) => own === id), series: chosen.series, numberOf: wiki => this.numberOf(wiki), bar: item_ => this.pageBar(item_), bookBar: wiki => this.bookBar(wiki),
             drawing: ({ wiki, article }) => { const job = this.work.find(({ kind, book: id, subject }) => kind === 'picture' && id === wiki.book && subject === article); return job && t(job.state === 'waiting' ? 'server.drawQueued' : 'server.drawingPicture'); },
             draw: ({ wiki, article }) => this.withWriter(options => this.work.start(`/books/${wiki.book}/wiki/pictures/${encodeURIComponent(article)}`, options)),
             removePicture: async ({ wiki, article }) => { if (!await askConfirm({ title: t('wikiPage.removePicture'), message: t('wikiView.askDeletePicture'), confirmLabel: t('common.delete'), danger: true })) return; await api(`/books/${wiki.book}/wiki/pictures/${encodeURIComponent(article)}`, { method: 'DELETE' }); await this.again(); },
             talk: ({ wiki, article }) => chat.talk({ book: wiki.book, character: article }), showMap: key => { this.view = 'links'; this.entry = key; this.draw(); }
         };
-        const article = book ? drawBook({ wiki: book, page: openPage(book.own, new Map([[book.book, this.limit(book)]]), this.limit(book) > 0), number: this.numberOf(book), series: chosen.series }, view) : drawEntry(entry, view);
+        const article = book ? drawBook(book, this.limit(book), view) : drawEntry(entry, view);
         this.stage.replaceChildren(h('div', { id: 'wiki-columns' }, h('div', { id: 'wiki-index' }, find, jump, list),
             h('div', {}, backTitle && press([icon('back'), backTitle], () => { this.go(this.trail.pop(), { back: true }); }, { class: 'wiki-back' }), asked && !there && !book && h('p', { class: 'wiki-empty-filter' }, t('wikiView.entryLater', { title: asked })), article)));
         const pressed = list.querySelector('[aria-pressed=true]');   // only the list moves, not the page
@@ -200,9 +200,9 @@ class Wiki {
     writerRow() { const select = this.writerSelect(); select.addEventListener('change', () => this.optionsOf(select)); this.optionsOf(select); return h('label', { class: 'wiki-by' }, t('wikiView.writer'), select); }
     pageBar(entry) {
         if (this.earlier) return null;
-        const { volumes } = entry, job = this.work.find(({ kind, subject }) => kind === 'pages' && volumes.some(({ article }) => article === subject)), joint = volumes.find(({ page }) => page?.covers), missing = volumes.filter(({ unwritten }) => unwritten);
+        const { volumes } = entry, job = this.work.find(({ kind, subject }) => kind === 'pages' && volumes.some(({ article }) => article === subject)), { missing, written } = entry;
         if (job) return h('div', { class: 'wiki-write', role: 'status' }, t(job.state === 'waiting' ? 'wikiView.waitingThis' : 'wikiView.writingThis'));
-        const [note, label] = joint ? missing.length ? [t('wikiView.volumesMissing', { count: missing.length }), 'wikiView.writeOthers'] : [] : volumes.length > 1 && missing.length < volumes.length ? [t('wikiWork.apart', { count: volumes.length }), 'wikiWork.join'] : missing.length ? [t('wikiView.notesOnly'), 'wikiView.writeThis'] : [];
+        const [note, label] = !missing.length ? [] : written ? [t('wikiView.volumesMissing', { count: missing.length }), 'wikiView.writeOthers'] : [t('wikiView.notesOnly'), 'wikiView.writeThis'];
         const { wiki, article } = volumes[0];
         return note ? h('div', { class: 'wiki-write' }, h('span', {}, note), press(t(label), () => this.withWriter(async options => { if (await this.work.start(`/books/${wiki.book}/wiki/pages`, { ...options, subject: article })) this.draw(); }))) : null;
     }
@@ -216,7 +216,7 @@ class Wiki {
             this.status.replaceChildren(h('span', { role: 'status' }, [`${what}${job.kind === 'read' && !mine.has(job.book) ? ` ${job.title}` : ''}${part}`, timeLeft(job.left), this.work.running.length > 1 ? t('wikiWork.waiting', { count: this.work.running.length - 1 }) : ''].filter(Boolean).join(' · ')), press(t('wiki.stop'), () => this.work.stop(job.id)));
             return;
         }
-        const missing = this.settings || this.earlier ? 0 : this.volumes.reduce((sum, { articles }) => sum + articles.filter(({ page }) => !page).length, 0), all = this.volumes.reduce((sum, { articles }) => sum + articles.length, 0);
+        const missing = this.settings || this.earlier ? 0 : this.unwritten, all = this.open?.length + this.hidden;
         const halfRead = this.volumes.find(wiki => wiki.read_to);
         if (halfRead) this.status.replaceChildren(h('span', {}, t('wikiWork.halfRead', { title: halfRead.title })), press(t('wiki.resumeMap'), () => this.withWriter(options => this.work.start(`/books/${halfRead.book}/wiki`, { ...options, language: halfRead.language }))));
         else if (!missing) this.status.replaceChildren();

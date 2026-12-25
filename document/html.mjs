@@ -25,27 +25,49 @@ const inlineHtml = (inlines, link) => inlines.map(run => {
 }).join('');
 
 /** @param image (block) => the address of a figure's picture; @param link (page) => the address of a page */
-export function documentHtml(blocks, { image, link = page => `#page-${page}`, pageWidth = () => 612, usualSpace = 0 } = {}) {
+export function documentHtml(blocks, { image, link = page => `#page-${page}`, pageWidth = () => 612, usualSpace = 0,
+    grids = new Map(blocks.filter(block => block.grid).map(block => [block.colGroup, block.grid])) } = {}) {
     const out = [];
-    let list = null, open = false, way = null;
+    let list = null, open = false, way = null, colGroup = null, column = null;
     const closeList = () => { while (list) { out.push('</li></ul>'); list = list.up; } };
     const turnTo = next => { if (next === way) return; closeList(); if (way) out.push('</div>'); if (next) out.push(`<div class="way ${next}">`); way = next; };   // words stand as they do on the printed page
+    const setColumn = ({ colGroup: nextGroup = null, column: nextCol = null }) => {
+        if (nextGroup === colGroup && nextCol === column) return;
+        closeList();
+        if (column !== null) out.push('</div>');
+        if (colGroup !== null && nextGroup !== colGroup) out.push('</div>');
+        if (nextGroup !== null && nextGroup !== colGroup) {
+            const { tracks, rtl } = grids.get(nextGroup);
+            const widths = tracks.map(width => `minmax(0, ${Math.max(0, width)}fr)`).join(' ');
+            out.push(`<div class="columns"${rtl ? ' dir="rtl"' : ''} style="grid-template-columns: ${widths}">`);
+        }
+        if (nextCol !== null) {
+            const end = grids.get(nextGroup)?.align?.[nextCol - 1] === 'end';
+            out.push(`<div class="column" style="grid-column: ${2 * nextCol - 1}${end ? '; align-self: end' : ''}">`);
+        }
+        colGroup = nextGroup; column = nextCol;
+    };
     for (const block of blocks) {
         const attributes = (...classes) => {
-            const names = classes.filter(Boolean).join(' ');
+            const names = [...classes, block.tilt && 'tilted'].filter(Boolean).join(' ');
             // The book's own sizes and distances, in ems; an element's em is its own size.
-            const size = block.size || 1, style = [(size !== 1 || block.type === 'heading') && `font-size: ${size}em`, block.space && !(block.type === 'paragraph' && !block.start && block.space === usualSpace) && `margin-block-start: ${Math.round(block.space / size * 100) / 100}em`,
+            const size = block.size || 1, ems = value => Math.round(value / size * 100) / 100;
+            const style = [(size !== 1 || block.type === 'heading') && `font-size: ${size}em`,
+                block.lineHeight && `line-height: ${ems(block.lineHeight)}em; margin-block-start: ${ems(block.space)}em`,
+                !block.lineHeight && block.space && !(block.type === 'paragraph' && !block.start && block.space === usualSpace) && `margin-block-start: ${ems(block.space)}em`,
                 block.type === 'entry' && block.inset[0] && `margin-inline-start: ${block.inset[0]}em`, block.quote && `margin-inline-start: ${block.inset[0]}em; margin-inline-end: ${block.inset[1]}em`,
-                block.left && `margin-inline-start: min(${Math.round(block.left / size * 100) / 100}em, 40%)`].filter(Boolean).join('; ');
+                block.column ? block.left && `margin-inline-start: ${block.leftPct ? `min(${ems(block.left)}em, ${block.leftPct}%)` : `${ems(block.left)}em`}` : block.left && `margin-inline-start: min(${ems(block.left)}em, max(40%, 100% - ${ems(block.wide)}em))`,
+                block.tilt && `--tilt: ${block.tilt}deg; width: ${ems(block.room[0])}em; height: ${ems(block.room[1])}em`].filter(Boolean).join('; ');
             const said = [...(block.inlines || []), ...(block.rows?.flat(2) || [])].map(run => run.text).join(''), rtl = (said.match(/[\u0590-\u08ff\ufb1d-\ufefc]/gu)?.length || 0) > said.length / 3;
             return `${rtl ? ' dir="rtl"' : ''} id="${block.id}" data-page="${block.page}"${names ? ` class="${names}"` : ''}${style ? ` style="${style}"` : ''}`;
         };
         if (block.start || !open) {
-            closeList(); turnTo(null);
+            closeList(); setColumn({}); turnTo(null);
             if (open) out.push('</section>');
             out.push(`<section class="leaf"${block.leaf ? ` style="min-height: ${block.leaf}em"` : ''}>`);
             open = true;
         }
+        setColumn(block.column ? block : {});
         turnTo(block.way || null);
         if (block.type === 'item') {
             while (list && block.depth < list.depth - 6) { out.push('</li></ul>'); list = list.up; }
@@ -54,31 +76,35 @@ export function documentHtml(blocks, { image, link = page => `#page-${page}`, pa
             continue;
         }
         closeList();
+        const said = block.tilt ? `<span>${inlineHtml(block.inlines, link)}</span>` : block.inlines && inlineHtml(block.inlines, link);
         const caption = block.caption ? `<figcaption>${inlineHtml(block.caption, link)}</figcaption>` : '';
-        if (block.type === 'heading') out.push(`<h${block.level}${attributes(block.align)}>${inlineHtml(block.inlines, link)}</h${block.level}>`);
+        if (block.type === 'heading') out.push(`<h${block.level}${attributes(block.align)}>${said}</h${block.level}>`);
         else if (block.type === 'paragraph') {
             const tag = block.quote ? 'blockquote' : 'p';
-            out.push(`<${tag}${attributes(block.align, block.indent && !block.quote && 'indent', block.hang && 'hang', block.goesOn && 'goes-on', block.lying && `lying-${block.lying}`)}>${inlineHtml(block.inlines, link)}</${tag}>`);
+            out.push(`<${tag}${attributes(block.align, block.indent && !block.quote && 'indent', block.hang && 'hang', block.goesOn && 'goes-on', block.lying && `lying-${block.lying}`)}>${said}</${tag}>`);
         } else if (block.type === 'entry') {
             const inner = `<span>${inlineHtml(block.inlines, link)}</span><span class="dots"></span><span>${escape(block.number)}</span>`;
             out.push(`<p${attributes('entry')}>${block.target ? `<a href="${escape(link(block.target))}">${inner}</a>` : inner}</p>`);
         } else if (block.type === 'code') out.push(`<pre${attributes()}>${escape(block.text)}</pre>`);
         else if (block.type === 'formula') out.push(`<div${attributes('formula')}>${math(block.latex, true, block.text)}${block.label ? `<span class="label">${escape(block.label)}</span>` : ''}</div>`);
         // What repeats on every page: its header, footer and number. The tag keeps it from being read aloud.
-        else if (block.type === 'aside') out.push(`<p${attributes('aside', block.align)} data-unspoken>${inlineHtml(block.inlines, link)}</p>`);
+        else if (block.type === 'aside') out.push(`<p${attributes('aside', block.align)} data-unspoken>${said}</p>`);
         else if (block.type === 'note') out.push(`<p${attributes('note')}>${inlineHtml(block.inlines, link)}</p>`);
         else if (block.type === 'table') {
             const row = (cells, tag) => `<tr>${cells.map(cell => `<${tag}>${inlineHtml(cell, link)}</${tag}>`).join('')}</tr>`;
             const body = block.header ? block.rows.slice(1) : block.rows;
             out.push(`<figure${attributes('table', block.plain && 'plain')}><table>${block.header ? `<thead>${row(block.rows[0], 'th')}</thead>` : ''}<tbody>${body.map(cells => row(cells, 'td')).join('')}</tbody></table>${caption}</figure>`);
         } else {
-            const share = Math.min(100, Math.round(118 * (block.box.x1 - block.box.x0) / pageWidth(block.page)));
+            const colWidth = block.column && grids.get(block.colGroup)?.tracks[(block.column - 1) * 2];
+            const share = colWidth
+                ? Math.min(100, Math.round(100 * (block.box.x1 - block.box.x0) / colWidth))
+                : Math.min(100, Math.round(118 * (block.box.x1 - block.box.x0) / pageWidth(block.page)));
             // The words in a picture stand behind it, unseen, a line each: they are read aloud, found and copied like any others. (A formula is no words.)
             const words = (block.text || []).filter(line => line.trim()), said = words.length && block.kind !== 'formula-picture' ? `<span class="said">\n${words.map(escape).join('\n')}</span>` : '';
             out.push(`<figure${attributes(block.kind, block.ink && 'ink', block.box.side)}><img src="${escape(image(block))}" alt="${said ? '' : escape(words.join(' '))}" style="width: ${share}%"/>${caption}${said}</figure>`);
         }
     }
-    closeList(); turnTo(null);
+    closeList(); setColumn({}); turnTo(null);
     if (open) out.push('</section>');
     return out.join('\n');
 }

@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { Refusal, say } from '../../server/http.mjs';
 import { fold } from '../../reader-core/fold.js';
+import { partsOf } from '../../reader-core/wiki/parts.js';
 import { defaultGraphJson, extractWikilinks, frontmatter, parseFrontmatter, shortHash, slugify, wikilink, zipEntries } from './markdown.mjs';
 
 export { defaultGraphJson, extractWikilinks, parseFrontmatter, slugify };
@@ -23,14 +24,12 @@ function readWikiData(store) {
         });
     }
     const pages = db.prepare('SELECT wiki_pages.*, books.title AS book_title, books.format FROM wiki_pages JOIN books ON books.id = wiki_pages.book').all();
-    const partsStmt = db.prepare("SELECT * FROM wiki_page_parts WHERE page = ? AND kind IN ('lead', 'section', 'quote') ORDER BY place");
     for (const page of pages) {
         if (seenTitles.has(`${page.book}\0${fold(page.title)}`)) continue;
-        const parts = partsStmt.all(page.id);
         entries.push({
             id: `page:${page.id}`, wikiId: `page:${page.book}`, articleIndex: entries.length, bookId: page.book, bookTitle: page.book_title,
             title: page.title, category: page.topic || page.type || null, kind: null, page: null,
-            paragraphs: parts.map(p => ({ text: p.heading ? `**${p.heading}**\n\n${p.text}` : p.text, quote: '' }))
+            paragraphs: partsOf(page.body).filter(({ kind }) => kind !== 'card').map(p => ({ text: p.heading ? `**${p.heading}**\n\n${p.text}` : p.text, quote: '' }))
         });
     }
     return entries;

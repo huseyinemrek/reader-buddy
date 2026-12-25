@@ -1,6 +1,6 @@
 // A PDF file as a document: every page is read once, here.
 import { openPdf, drawPage, cut } from './pdf.mjs';
-import { lineSize, ownLines, withReadings } from './own.mjs';
+import { lineSize, ownLines, readLigatures, withReadings } from './own.mjs';
 import { findRegions, paintedOn } from './regions.mjs';
 import { buildScan } from './scan/build.mjs';
 import { readingIn } from './scan/file.mjs';
@@ -52,17 +52,20 @@ export async function convertPdf(bytes, { from = 1, to = Infinity, figures = tru
             page.cleanup();
             onProgress({ stage: 'read', done: number - from + 1, total: last - from + 1 });
         }
-        findRegions(pages.filter(({ painted, lines }) => painted && lines.length));
+        const titles = await outlineOf(pdf), native = pages.filter(({ painted, lines }) => painted && lines.length);
+        readLigatures(native, titles);
+        findRegions(native);
         const { blocks } = buildScan(pages), read = new Map(pages.map((page, i) => [page.page, { ...page, size: sizes[i] }]));
         blocks.forEach((block, i) => {
             const { width, height, turn = 0, size } = read.get(block.page), { x0, y0, x1, y1, side } = block.box;
             // Back to where it lies in the file: a quarter turn makes (x, y) of the page (height - y, x).
             const [a, b, c, d] = [[x0, y0, x1, y1], [y0, width - x1, y1, width - x0], [width - x1, height - y1, width - x0, height - y0], [height - y1, x0, height - y0, x1]][turn], by = size.width / (turn % 2 ? height : width);
             block.box = { x0: a * by, y0: b * by, x1: c * by, y1: d * by, ...(side && { side }) };
+            if (block.grid) block.grid = { ...block.grid, tracks: block.grid.tracks.map(track => track * by) };
             if (turn && block.type === 'figure') block.lying = -90 * turn;
             block.start = blocks[i - 1]?.page !== block.page;   // every page of the file begins a page of its own
         });
-        const outline = (await outlineOf(pdf)).filter(({ page }) => page >= from && page <= last).map(entry => ({ ...entry, block: blocks.find(({ page }) => page >= entry.page)?.id }));
+        const outline = titles.filter(({ page }) => page >= from && page <= last).map(entry => ({ ...entry, block: blocks.find(({ page }) => page >= entry.page)?.id }));
         const headings = blocks.filter(({ type }) => type === 'heading').map(({ inlines, page, level, id }) => ({ title: inlines.map(({ text }) => text).join('').trim(), page, level, block: id }));
         // (An outline with an entry for every page names pages, not chapters.)
         const document = { blocks, contents: (outline.length && outline.length < 0.9 * sizes.length || !headings.length ? outline : headings).filter(({ block }) => block), measures: MEASURES, pages: sizes };

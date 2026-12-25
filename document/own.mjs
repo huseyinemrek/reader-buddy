@@ -8,8 +8,7 @@ const plain = text => text.normalize('NFC').replace(STAND_INS, letter => letter.
 
 const DENSE = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/u;   // writing without spaces between words
 
-/** How a font's letters are drawn, whatever its name says: how far their upright edges lean, how
- * thick their strokes are, and how large they really are beside the size the file names (`grown`). */
+/** How a font's letters are drawn, whatever its name says: how far their upright edges lean and how thick their strokes are. */
 function outlineLook(objects, name, letters = []) {
     const leans = [], strokes = [], sizes = [];
     for (const [letter, unicode] of letters) {
@@ -21,9 +20,47 @@ function outlineLook(objects, name, letters = []) {
         for (let i = 0; i < data.length;) { const step = data[i++]; if (step === 4) { to(sx, sy); continue; } i += step === 2 ? 4 : step === 3 ? 2 : 0; const [nx, ny] = [data[i++], data[i++]]; if (step) to(nx, ny); else { x = sx = nx; y = sy = ny; } }
         if (tall) leans.push(slope / tall); sizes.push(typeSize({ text: unicode, height: high - low })); if (round) strokes.push(2 * Math.abs(area) / round);
     }
-    // (The letters of one type differ a little in height; only a file that names another size is put right.)
-    const large = median(sizes), grown = leans.length > 2 && Math.abs(large - 1) > 0.15 ? large : 1;
-    return leans.length > 2 ? { lean: median(leans), stroke: median(strokes) / large, grown } : {};
+    const large = median(sizes) || 1;
+    return leans.length > 2 ? { lean: median(leans), stroke: median(strokes) / large } : {};
+}
+
+/** A dedicated ligature face can give a single code for several printed letters. Read the same word
+ * in the file's bookmarks. Only a unique expansion supported by the other letters identifies a glyph. */
+export function readLigatures(pages, outline) {
+    const titles = outline.map(({ title }) => title), index = titles.join('\n').match(/\p{L}+/gu) || [];
+    const readings = new Map(), affected = [];
+    for (const { lines } of pages) for (const line of lines) {
+        if (!line.words.some(word => word.ligature)) continue;
+        const pieces = [];
+        let start = 0;
+        for (const word of line.words) {
+            const at = line.text.indexOf(word.text, start);
+            if (at < 0) break;
+            pieces.push(line.text.slice(start, at), word);
+            start = at + word.text.length;
+            if (!word.ligature) continue;
+            const before = line.text.slice(0, at), after = line.text.slice(start);
+            const prefix = /\p{L}*$/u.exec(before)[0], suffix = /^\p{L}*/u.exec(after)[0];
+            if (!prefix && !suffix) continue;
+            const key = word.font + word.text;
+            const matches = new Set(index.filter(text => text.startsWith(prefix) && text.endsWith(suffix) && text.length > prefix.length + word.text.length + suffix.length));
+            if (matches.size > 1) {
+                // An adjoining word can tell two otherwise identical matches apart.
+                const left = /\p{L}+\s+$/u.exec(before.slice(0, at - prefix.length))?.[0];
+                const right = /^\s+\p{L}+/u.exec(after.slice(suffix.length))?.[0];
+                for (const text of matches) if (!titles.some(title => left && title.includes(left + text) || right && title.includes(text + right))) matches.delete(text);
+            }
+            if (matches.size === 1) {
+                const [text] = matches, letters = text.slice(prefix.length, text.length - suffix.length);
+                readings.set(key, readings.has(key) && readings.get(key) !== letters ? null : letters);
+            }
+        }
+        if (start === line.text.length) affected.push({ line, pieces });
+    }
+    for (const { line, pieces } of affected) {
+        for (const word of line.words) if (word.ligature) word.text = readings.get(word.font + word.text) || word.text;
+        line.text = pieces.map(part => part.text ?? part).join('');
+    }
 }
 
 /** The lines of `page` in the order the file writes them, in pixels of `viewport`: { text, score, box, words }. */
@@ -38,7 +75,7 @@ export async function ownLines(page, viewport) {
     /** Where an item was painted tells its colour, and whether a hyphen follows it. */
     const paintOf = text => { const own = squeeze(plain(text)), at = painted.indexOf(own, seen); if (at < 0) return {}; seen = at + own.length; return { hyphen: broken.has(seen), colour: colours.findLast(([from]) => from <= at)?.[1] }; };
     const fontOf = name => {
-        if (!fonts.has(name)) { const font = page.commonObjs.has(name) ? page.commonObjs.get(name) : null, title = font?.name || ''; fonts.set(name, { mono: Boolean(font?.isMonospace || /mono|courier|consol|menlo|typewriter|CMTT/iu.test(title)), ...outlineLook(page.commonObjs, name, used.get(name)), bold: Boolean(font?.bold || font?.black || /bold|black|heavy|demi/iu.test(title)), italic: Boolean(font?.italic || /ital|obli/iu.test(title)) }); }
+        if (!fonts.has(name)) { const font = page.commonObjs.has(name) ? page.commonObjs.get(name) : null, title = font?.name || ''; fonts.set(name, { ...(/Lig(?:ature|(?=\p{Lu}|\b))/u.test(title) && { ligature: true }), mono: Boolean(font?.isMonospace || /mono|courier|consol|menlo|typewriter|CMTT/iu.test(title)), ...outlineLook(page.commonObjs, name, used.get(name)), bold: Boolean(font?.bold || font?.black || /bold|black|heavy|demi/iu.test(title)), italic: Boolean(font?.italic || /ital|obli/iu.test(title)) }); }
         return fonts.get(name);
     };
     const down = Math.PI / 2, placeOn = (turn, x, y) => [x * Math.cos(turn) + y * Math.sin(turn), y * Math.cos(turn) - x * Math.sin(turn)];   // along and across the line
@@ -70,11 +107,11 @@ export async function ownLines(page, viewport) {
             // (A blank stands between two neighbours of the file, whichever of them is read first.)
             const before = ordered[i - 1], apart = before && ((pieces.indexOf(piece) > pieces.indexOf(before) ? piece : before).blank || !DENSE.test(before.text.at(-1) + piece.text[0]) && Math.max(piece.from - before.to, before.from - piece.to) > 0.2 * size), step = (piece.to - piece.from) / piece.text.length;
             const script = piece.size < 0.85 * size && Math.abs(piece.across - across) > 0.08 * size ? piece.across < across ? 'sup' : 'sub' : null;
-            const [a, b] = turn === down ? [-piece.size / 2, piece.size / 2] : [-0.8 * piece.size, 0.2 * piece.size];
+            const [a, b] = turn === down ?  [-piece.size / 2, piece.size / 2] : [-0.8 * piece.size, 0.2 * piece.size];
             for (const { 0: word, index } of piece.text.matchAll(/\p{Script=Han}|[^\s\p{Script=Han}]+/gu)) {
                 const from = piece.rtl ? piece.to - (index + word.length) * step : piece.from + index * step, to = from + word.length * step;
                 const box = piece.stands ? { x0: piece.x, x1: piece.x + piece.size, y0: from, y1: to } : apply([Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn), 0, 0], { x0: from, y0: piece.across + a, x1: to, y1: piece.across + b });
-                words.push({ text: word, score: 1, box: [box.x0, box.y0, box.x1, box.y1], size: piece.size * (fontOf(piece.font).grown || 1), font: piece.font, ...(piece.colour && { colour: [1, 3, 5].map(at => parseInt(piece.colour.slice(at, at + 2), 16)) }), ...fontOf(piece.font), ...(script && { script }) });
+                words.push({ text: word, score: 1, box: [box.x0, box.y0, box.x1, box.y1], size: piece.size, font: piece.font, ...(piece.colour && { colour: [1, 3, 5].map(at => parseInt(piece.colour.slice(at, at + 2), 16)) }), ...fontOf(piece.font), ...(script && { script }) });
             }
             text += (apart && !/\s$/u.test(text) ? ' ' : '') + piece.text.trim();
         });

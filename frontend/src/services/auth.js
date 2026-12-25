@@ -63,7 +63,7 @@ export async function loadFirebase() {
 
 let assetSession = { uid: null, expiresAt: 0, timer: 0, pending: null };
 
-export async function ensureAssetSession(user) {
+async function ensureAssetSession(user) {
     if (!user) return false;
     if (assetSession.uid === user.uid && Date.now() < assetSession.expiresAt - REFRESH_MARGIN_MS) return true;
     if (assetSession.uid === user.uid && assetSession.pending) return assetSession.pending;
@@ -88,7 +88,7 @@ export async function ensureAssetSession(user) {
     return request;
 }
 
-export function clearAssetSession() {
+function clearAssetSession() {
     clearTimeout(assetSession.timer);
     assetSession = { uid: null, expiresAt: 0, timer: 0, pending: null };
     fetch('/api/auth/asset-session', { method: 'DELETE' }).catch(() => {});

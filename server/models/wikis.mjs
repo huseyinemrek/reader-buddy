@@ -3,7 +3,6 @@ import { subjectKey } from '../../reader-core/wiki/names.js';
 
 export function openWikis(store) {
     const { db } = store, sql = new Map(), run = text => { if (!sql.has(text)) sql.set(text, db.prepare(text)); return sql.get(text); };
-    const parts = page => run('SELECT kind, heading, about, text, outside, sources FROM wiki_page_parts WHERE page = ? ORDER BY place').all(page).map(part => ({ ...part, outside: Boolean(part.outside), sources: JSON.parse(part.sources) }));
     return {
         /** Every wiki of every book, the newest first. */
         list: () => run(`SELECT wikis.*, (SELECT count(*) FROM wiki_articles WHERE wiki = wikis.id) AS articles FROM wikis ORDER BY current DESC, created DESC`).all().map(row => ({ ...row, current: Boolean(row.current) })),
@@ -65,17 +64,19 @@ export function openWikis(store) {
             });
         },
         pages: book => run('SELECT * FROM wiki_pages WHERE book = ?').all(book),
-        /** A long page with its parts and sources, or null. */
+        /** The page of a subject with its ties [{ to, relation, sources }] and sources, or null. It stands with the first volume it covers. */
         page(book, subject) {
             const page = run('SELECT * FROM wiki_pages WHERE book = ? AND subject = ?').get(book, subject);
-            return page ? { ...page, covers: JSON.parse(page.covers || 'null'), parts: parts(page.id), sources: run('SELECT number, coalesce(book, ?) AS book, quote, section, char FROM wiki_page_sources WHERE page = ? ORDER BY number').all(book, page.id) } : null;
+            return page ? {
+                ...page, covers: JSON.parse(page.covers || 'null'), ties: run('SELECT other AS "to", relation, sources FROM wiki_page_ties WHERE page = ? ORDER BY place').all(page.id).map(tie => ({ ...tie, sources: JSON.parse(tie.sources) })),
+                sources: run('SELECT number, coalesce(book, ?) AS book, quote, section, char FROM wiki_page_sources WHERE page = ? ORDER BY number').all(book, page.id)
+            } : null;
         },
-        putPage({ book, subject, title, type = null, topic = null, continues = null, author = null, year = null, language, written = Date.now(), covers = null, parts: own, sources }) {
+        putPage({ book, subject, title, type = null, topic = null, author = null, year = null, language, written = Date.now(), covers = null, look = null, body, ties = [], sources }) {
             store.atOnce(() => {
-                run('DELETE FROM wiki_pages WHERE book = ? AND subject = ?').run(book, subject);
-                for (const other of covers || []) run('DELETE FROM wiki_pages WHERE book = ? AND subject = ? AND covers IS NOT NULL').run(other, subject);
-                const page = Number(run('INSERT INTO wiki_pages (book, subject, title, type, topic, continues, author, year, language, written, covers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(book, subject, title, type, topic, continues, author, year, language, written, covers && JSON.stringify(covers)).lastInsertRowid);
-                own.forEach((part, i) => run('INSERT INTO wiki_page_parts (page, place, kind, heading, about, text, outside, sources) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(page, i, part.kind, part.heading ?? null, part.about ?? null, part.text, part.outside ? 1 : 0, JSON.stringify(part.sources || [])));
+                for (const own of new Set([book, ...(covers || [])])) run('DELETE FROM wiki_pages WHERE book = ? AND subject = ?').run(own, subject);
+                const page = Number(run('INSERT INTO wiki_pages (book, subject, title, type, topic, author, year, language, written, covers, look, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(book, subject, title, type, topic, author, year, language, written, covers && JSON.stringify(covers), look, body).lastInsertRowid);
+                ties.forEach(({ to, relation, sources: own }, i) => run('INSERT INTO wiki_page_ties (page, place, other, relation, sources) VALUES (?, ?, ?, ?, ?)').run(page, i, to, relation, JSON.stringify(own)));
                 sources.forEach(({ number, book: from = null, quote, section, char }) => run('INSERT OR IGNORE INTO wiki_page_sources (page, number, book, quote, section, char) VALUES (?, ?, ?, ?, ?, ?)').run(page, number, from, quote, section, char));
             });
         },

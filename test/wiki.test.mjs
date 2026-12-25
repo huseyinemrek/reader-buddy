@@ -7,6 +7,8 @@ import { groupSubjects, readPages } from '../ai/wiki/pages.mjs';
 import { fauxAccounts, makeEpub, startServer } from './helpers.mjs';
 
 import { entriesOf, limitOf } from '../reader-core/wiki/volumes.js';
+import { partsOf } from '../reader-core/wiki/parts.js';
+import { joinPages } from '../server/services/import/wikis.mjs';
 
 const LINES = ['=== chapter 1: One ===', 'Edda is tall and has white hair.', 'She says: Mind the wick.', '', 'Tobias is washed ashore.'], PASSAGES = new Map(LINES.map((line, i) => [i + 1, line]).filter(([, line]) => line));
 
@@ -19,13 +21,32 @@ test('only what rests on a line that was shown is taken, and an answer that brea
     assert.deepEqual([ties, names, character], [[{ relation: 'shelters', other: 'Tobias', line: 5 }], ['Edda', 'Mrs Marsh'], 'female']);
 });
 
-test('a page keeps its parts with their lines; one that broke off is left out', () => {
-    const page = readPages('@page 0\n@type keeper\n@quote Mind the wick. [3]\n@by Edda\n@lead She is tall. She waits. [2]\n@fact Hair | white [2]\n@look Tall\nShe stands there. [2,3]\nNo source.\n@link child | tobias [5]\n@link cat | Mog [5]\n@page 1\n@lead Half', { passages: PASSAGES, titles: ['Edda', 'Tobias'] });
-    assert.deepEqual([...page.keys()], [0]);
-    assert.deepEqual(page.get(0).parts.map(({ kind, heading, text, sources, outside }) => [kind, heading, text, sources, outside]), [
-        ['quote', 'Edda', 'Mind the wick.', [3], undefined], ['lead', undefined, 'She is tall. She waits.', [2], undefined], ['card', 'Hair', 'white', [2], undefined],
-        ['section', 'Tall', 'She stands there.', [2, 3], undefined], ['section', 'Tall', 'No source.', [], undefined], ['link', 'Tobias', 'child', [5], false], ['link', 'Mog', 'cat', [5], true]
+test('a page keeps its body, its numbers and its ties; one that broke off is left out', () => {
+    const answer = `@page 0
+@type keeper
+@link child | tobias [5]
+@link cat | Mog [5]
+@link ghost | Nobody [77]
+@picture Tall, white hair. [2]
+@body
+<style>@page { margin: 0 } .x { color: red }</style>
+<aside class="infobox"><table><tr data-from="2,99"><th>Hair</th><td>white &amp; long</td></tr></table></aside>
+<p class="lead">She is <b>tall</b>. She waits for [[Tobias|the boy]].</p>
+<h2>At night</h2><p data-from="2-3">She stands there.</p>
+<blockquote data-from="3">Mind the wick.<cite>Edda</cite></blockquote><blockquote data-from="3">Mind the lamp.</blockquote>
+<pre data-from="2,3"></pre>
+@page 1
+@body
+<p class="lead">Half`;
+    const pages = readPages(answer, { passages: PASSAGES, titles: ['Edda', 'Tobias'] }), page = pages.get(0);
+    assert.deepEqual([[...pages.keys()], page.type, page.look, page.whole, [...page.used].sort()], [[0], 'keeper', 'Tall, white hair.', true, [2, 3, 5]]);
+    assert.deepEqual(page.ties, [{ relation: 'child', to: 'Tobias', sources: [5] }, { relation: 'cat', to: 'Mog', sources: [5] }]);
+    assert.match(page.body, /@page \{ margin: 0 \}/u); assert.doesNotMatch(page.body, /99|Mind the lamp/u);   // no passage says so
+    assert.deepEqual(partsOf(page.body).map(({ kind, heading, text, sources }) => [kind, heading, text, sources]), [
+        ['card', 'Hair', 'white & long', [2]], ['lead', null, 'She is tall. She waits for the boy.', []], ['section', 'At night', 'She stands there.', [2, 3]],
+        ['quote', 'At night', 'Mind the wick.Edda', [3]], ['section', 'At night', `${LINES[1]} ${LINES[2]}`, [2, 3]]
     ]);
+    assert.equal(readPages('@body\n<p class="lead">She is tall.</p>\n@end', { passages: PASSAGES, titles: [] }).get(0).whole, false, 'a page without a body is asked for once more');
     assert.deepEqual(groupSubjects([9000, 2000, 2000, 12000, 2000].map((size, i) => ({ i, size }))).map(group => group.map(({ i }) => i)), [[0], [1, 2, 4], [3]]);
 });
 
@@ -42,10 +63,10 @@ test('a book is read into a wiki, goes on where it stopped, gets a page, is mend
     const [first, second] = wiki.articles[0].facts;
     assert.ok(first.at < 0.2 && second.at > 0.5 && first.quote.startsWith('1.1 The lamp'));
 
-    model.setResponses([say('@page 0\n@lead He keeps the lamp.\n@story Night\nHe sleeps. [105]\n@end')]);
+    model.setResponses([say('@page 0\n@body\n<p class="lead">He keeps the lamp.</p><h2>Night</h2><p data-from="105">He sleeps.</p>\n@end')]);
     await call('POST', `/books/${book.id}/wiki/pages`, { ...writer, subject: 'lampman' }); await settled();
     const page = async () => (await call('GET', `/wikis/${id}`)).json.articles[0].page;
-    assert.deepEqual((await page()).parts.map(({ kind }) => kind), ['lead', 'section']);
+    assert.match((await page()).body, /He sleeps/u); assert.deepEqual((await page()).covers, [book.id]);
 
     model.setResponses([() => fauxAssistantMessage(fauxToolCall('bash', { command: `sql "UPDATE wiki_facts SET text = 'He lights the lamp.' WHERE text = 'He lights it.'"` })), say('Mended.')]);
     await call('POST', `/books/${book.id}/wiki/remarks`, { ...writer, text: 'Which light?' });
@@ -77,9 +98,7 @@ test('a book is read into a wiki, goes on where it stopped, gets a page, is mend
 });
 
 test('what models have been seen to get wrong does no harm', () => {
-    // A word instead of a number, a pair that lost its tag, and a single page without the line that names it.
-    const page = readPages('@lead She is tall. [2]\n@look Tall\nShe stands there [noted]. [2]\ngoblins | keepers of the bank [3]\n@end', { passages: PASSAGES, titles: [] }).get(0);
-    assert.deepEqual(page.parts.map(({ text }) => text), ['She is tall.', 'She stands there.']);
+    // A word instead of a number, and a pair that lost its tag.
     const { entries } = readEntries('@entry Edda\nkeeper | light [2]\nShe waits [before]. [2]\n@end', { lines: LINES, from: 1, to: 5 });
     assert.deepEqual(entries[0].facts.map(({ text }) => text), ['She waits.']);
     const many = Array.from({ length: 800 }, (_, i) => `line ${i + 1}`), read = text => readEntries(`@entry Edda\n${text}\n@end`, { lines: many, from: 1, to: 800 }).entries[0].facts[0].line;
@@ -95,18 +114,24 @@ test('one reading gives notes for the map as well, and names that were missed ar
     assert.deepEqual(missedNames(Array.from({ length: 9 }, () => 'dann sah der Mann den Hund und das Haus an der Strasse mit dem Garten.').join('\n'), []), [], 'in German every noun has a capital');
 });
 
-test('an entry of a series is one page that opens as the reader goes on', () => {
-    const source = (number, book, at) => ({ number, book, at }), part = (text, sources, heading = 'Story') => ({ kind: 'section', heading, text, sources });
-    const page = { covers: ['one', 'two'], parts: [{ kind: 'lead', text: 'A ministry.', sources: [] }, part('It is small.', [1]), part('It lies.', [1, 2]), part('Nobody believes it.', []), part('It falls.', [3])], sources: [source(1, 'one', 0.2), source(2, 'two', 0.3), source(3, 'two', 0.9)] };
-    const article = (at, more = {}) => ({ key: 'ministry', title: 'Ministry', topic: 'Places', facts: [{ text: 'f', at }], ties: [], page: null, ...more });
-    const wiki = (book, progress, articles) => ({ book, kind: 'fiction', progress, articles }), told = (one, two) => {
-        const volumes = [wiki('one', one, [article(0.2, { page })]), wiki('two', two, [article(0.3), { ...article(0.5), key: 'late', title: 'Late' }])], { open, hidden } = entriesOf(volumes.map(own => ({ wiki: own, limit: limitOf(own) })));
-        return [open.map(({ volumes: own }) => own.flatMap(({ page: shown, facts }) => [...(shown?.parts || []).map(({ text }) => text), ...facts.map(({ text }) => text)])), hidden];
-    };
-    assert.deepEqual(told(10, 0), [[], 2], 'not met yet');
-    assert.deepEqual(told(50, 0), [[['A ministry.', 'It is small.', 'f']], 1]);
-    assert.deepEqual(told(100, 40), [[['A ministry.', 'It is small.', 'It lies.', 'f']], 1], 'what names nothing waits for what follows it');
-    assert.deepEqual(told(100, 100)[0][0], ['A ministry.', 'It is small.', 'It lies.', 'Nobody believes it.', 'It falls.', 'f']);
+test('an entry of a series is one page that is there for whom has met it', () => {
+    const source = (number, book, at) => ({ number, book, at }), page = { book: 'one', covers: ['one', 'two'], body: '<p>x</p>', ties: [{ to: 'Late', relation: 'office', sources: [3] }], sources: [source(1, 'one', 0.2), source(2, 'two', 0.3), source(3, 'two', 0.9)] };
+    const article = (at, more = {}) => ({ key: 'ministry', title: 'Ministry', topic: 'Places', facts: [{ text: 'A `fact`.', quote: 'q', at }], ties: [], page: null, ...more });
+    const wiki = (book, progress, articles) => ({ book, title: book, kind: 'fiction', progress, articles }), open = (one, two, own = page) => entriesOf([wiki('one', one, [article(0.2, { page: own })]), wiki('two', two, [article(0.3), { ...article(0.5), key: 'late', title: 'Late' }])].map(wiki => ({ wiki, limit: limitOf(wiki) })));
+    const read = result => [result.open.map(({ page: { sources }, isRead }) => sources.filter(({ number }) => isRead(number)).map(({ number }) => number)), result.hidden];
+    assert.deepEqual(read(open(10, 0)), [[], 2], 'not met yet');
+    assert.deepEqual([read(open(50, 0)), read(open(100, 40)), read(open(100, 100))], [[[[1]], 1], [[[1, 2]], 1], [[[1, 2, 3], [1]], 0]]);
+    assert.deepEqual([open(100, 40).open[0].ties, open(100, 100).open[0].ties.length, open(100, 100).unwritten], [[], 1, 1]);
+    // What no page covers yet is told by the notes of the reading.
+    const [{ page: { body }, missing, written }] = open(100, 100, { ...page, covers: ['one'] }).open;
+    assert.deepEqual([body, missing.map(({ wiki: { book } }) => book), written], ['<p>x</p><section><h2>two</h2><div data-from="4">A <code>fact</code>.</div></section>', ['two'], true]);
+});
+
+test('the pages an entry had in each volume become one', () => {
+    const page = (text, more) => ({ type: 'boy', group: 'People', language: 'English', card: [{ label: 'Hair', value: 'black', refs: [0] }], lead: [{ text, refs: [0] }], sections: [{ title: 'School', paragraphs: [{ text: 'He <learns>.', refs: [1] }] }], links: [{ to: 'Ron', relation: 'friend', refs: [1] }], refs: [{ quote: 'a', pos: { page: 2 } }, { quote: 'b', pos: { page: 3 } }], ...more });
+    const joined = joinPages([{ book: 'one', title: 'One', page: page('A boy.') }, { book: 'two', title: 'Two', page: page('Older.', { quote: { text: 'Hi', by: 'Ron', refs: [0] } }) }]);
+    assert.deepEqual([joined.covers, joined.sources.map(({ number, book, section }) => [number, book, section]), joined.ties], [['one', 'two'], [[0, 'one', 1], [1, 'one', 2], [2, 'two', 1], [3, 'two', 2]], [{ to: 'Ron', relation: 'friend', sources: [3] }]]);
+    assert.deepEqual(partsOf(joined.body).map(({ kind, text, sources }) => [kind, text, sources]), [['card', 'black', [0]], ['lead', 'A boy.', [0]], ['section', 'He <learns>.', [1]], ['section', 'Older.', [2]], ['quote', '“Hi”Ron', [2]], ['section', 'He <learns>.', [3]]]);
 });
 
 test('one page is made of all volumes in which a subject is spoken of, and names them', async t => {
@@ -115,7 +140,7 @@ test('one page is made of all volumes in which a subject is spoken of, and names
     const add = (book, title, fact) => { const { lastInsertRowid: wiki } = store.db.prepare("INSERT INTO wikis (book, kind, language, created) VALUES (?, 'fiction', 'English', 1)").run(book), { lastInsertRowid: article } = store.db.prepare("INSERT INTO wiki_articles (wiki, place, topic, title) VALUES (?, 0, 'Things', ?)").run(wiki, title); store.db.prepare("INSERT INTO wiki_facts (article, place, text, quote, section, char) VALUES (?, 0, ?, 'q', 0, 200)").run(article, fact); return Number(wiki); };
     const first = add(books[0].id, 'Rain', 'It rains.'); add(books[1].id, 'Lamp', 'It burns.');   // the first volume has no entry for the lamp
     let asked = '';
-    model.setResponses([context => { asked = context.messages.at(-1).content[0].text; const numbers = [...asked.matchAll(/^\[(\d+)\]/gmu)].map(([, number]) => number); return fauxAssistantMessage(`@page 0\n@lead A lamp.\n@fact Place | window [${numbers[0]}]\n@story It burns\nIn both books it burns. [${numbers[0]},${numbers.at(-1)}]\n@link near | Rain [${numbers[0]}]\n@end`); }]);
+    model.setResponses([context => { asked = context.messages.at(-1).content[0].text; const numbers = [...asked.matchAll(/^\[(\d+)\]/gmu)].map(([, number]) => number); return fauxAssistantMessage(`@page 0\n@link near | Rain [${numbers[0]}]\n@body\n<p class="lead">A lamp.</p><h2>It burns</h2><p data-from="${numbers[0]},${numbers.at(-1)}">In both books it burns.</p>\n@end`); }]);
     await call('POST', `/books/${books[1].id}/wiki/pages`, { ...writer, subject: 'lamp' });
     for (;;) { const { json: [job] } = await call('GET', '/wiki-work'); if (job.state === 'done') break; assert.notEqual(job.state, 'failed', job.error); await new Promise(resolve => setTimeout(resolve, 30)); }
     assert.match(asked, /=== The Lamp 1 - Part ===[\s\S]*=== The Lamp 2 - Part ===/u);

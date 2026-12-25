@@ -5,7 +5,7 @@ const MAX_HANDOFF_CHARS = 12_000;
 const MAX_HANDOFF_MSG_CHARS = 1500;
 export const ZERO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
-export const plainText = msg => typeof msg?.content === 'string' ? msg.content : Array.isArray(msg?.content) ? msg.content.filter(b => b?.type === 'text' && b.text).map(b => b.text).join('\n').trim() : '';
+const plainText = msg => typeof msg?.content === 'string' ? msg.content : Array.isArray(msg?.content) ? msg.content.filter(b => b?.type === 'text' && b.text).map(b => b.text).join('\n').trim() : '';
 
 /** Reads effective system prompt and tool declarations from Pi's normalized TranscriptContext messages. */
 export function contextOf(messages) {

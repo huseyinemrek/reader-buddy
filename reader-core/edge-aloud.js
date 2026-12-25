@@ -18,7 +18,7 @@ function wordFrom(node, offset) {
 }
 
 /** Character offset of Edge's highlight inside `block` (survives Edge splitting and re-normalizing text nodes). */
-export function speechPosition(highlight, block) {
+function speechPosition(highlight, block) {
     const host = block || highlight.parentElement;
     const range = highlight.ownerDocument.createRange();
     range.setStart(host, 0);
@@ -27,7 +27,7 @@ export function speechPosition(highlight, block) {
 }
 
 /** Live Range for the word at a captured `speechPosition`. */
-export function speechPositionWord(position) {
+function speechPositionWord(position) {
     if (!position?.block?.isConnected) return null;
     const walker = position.block.ownerDocument.createTreeWalker(position.block, NodeFilter.SHOW_TEXT);
     let remaining = position.offset;
@@ -39,7 +39,7 @@ export function speechPositionWord(position) {
 }
 
 /** True when no readable book text precedes `highlight` inside `container`. */
-export function speechStartsContainer(container, highlight) {
+function speechStartsContainer(container, highlight) {
     const walker = container.ownerDocument.createTreeWalker(container, NodeFilter.SHOW_TEXT);
     for (let node; (node = walker.nextNode());) {
         if (highlight.contains(node)) return true;
@@ -49,7 +49,7 @@ export function speechStartsContainer(container, highlight) {
 }
 
 /** True when Edge jumped backwards over book text, meaning it restarted from its default point. */
-export function speechRestarted(previous, highlight, block) {
+function speechRestarted(previous, highlight, block) {
     if (!previous?.block?.isConnected) return true;
     const target = block || highlight.parentElement;
     if (target === previous.block || target.contains(previous.block) || previous.block.contains(target)) return false;
@@ -66,7 +66,7 @@ function within(rect, box) {
         rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
 }
 
-export function wordOnScreen(range, bounds, scope = null) {
+function wordOnScreen(range, bounds, scope = null) {
     const rect = range.getBoundingClientRect();
     if (!within(rect, bounds)) return false;
     const parent = range.startContainer.parentElement;
@@ -75,7 +75,7 @@ export function wordOnScreen(range, bounds, scope = null) {
     return parent.contains(hit) || hit.contains(range.startContainer) || Boolean(scope?.contains(hit));
 }
 
-export function firstVisibleWord(blocks, bounds) {
+function firstVisibleWord(blocks, bounds) {
     const doc = blocks.find(Boolean)?.ownerDocument;
     if (!doc) return null;
     const range = doc.createRange();
@@ -98,7 +98,7 @@ export function firstVisibleWord(blocks, bounds) {
 }
 
 /** Edge moves to a selection made while it speaks and clears it; clean up if Edge ignores it. */
-export function selectForSpeech(range) {
+function selectForSpeech(range) {
     const selection = range.startContainer.ownerDocument.getSelection();
     const text = range.toString();
     selection.removeAllRanges();

@@ -1,4 +1,5 @@
 // What the model is told: once, who it is; with every question, where the reader is.
+import { BODY } from './wiki/pages.mjs';
 const SCOPES = {
     auto: '', book: 'The reader asks about the open book: look there first.', series: 'The reader asks about the series the open book belongs to: look in its volumes first.',
     library: 'The reader asks about the whole library: look across all books.', chosen: 'The reader has chosen these books to be asked about: '
@@ -36,5 +37,7 @@ export function guide({ db, books, names }) {
     const list = books.map((book, i) => `- books/${names[i]}: ${book.title} | id ${book.id}${book.shelf ? ` | shelf ${book.shelf}` : ''} | ${book.read ? `${Math.floor(book.progress)}% read` : 'not begun'}${book.to_read ? ' | on the to-read list' : ''}`);
     return `# Books (${books.length})\n${list.join('\n')}\n\n# Tables (times are milliseconds since 1970; B3 is the book with the number 3)\n${tables.join('\n')}\n
 books.kind is book, notes, article, other or null. books.place is the reader's own order (settings "sort" = "own" shows it); settings hold JSON.
-A place is JSON: {"section": page or chapter counted from 0, "char": 0}, or {"block", "char"} as the app writes it. A new note needs an id (hex(randomblob(16))), its book, quote (the exact words of the book), text, place and created.\n`;
+A place is JSON: {"section": page or chapter counted from 0, "char": 0}, or {"block", "char"} as the app writes it. A new note needs an id (hex(randomblob(16))), its book, quote (the exact words of the book), text, place and created.\n
+# The body of a wiki page (wiki_pages.body)
+${BODY}\n`;
 }

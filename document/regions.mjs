@@ -2,6 +2,7 @@
 // lines. The same regions the layout model would give, so that one builder serves both. Nothing is thrown away: a line that is
 // nothing special is text.
 import { OPS } from './pdf.mjs';
+import { centredLines, orderLines } from './flow.mjs';
 import { apply, median, multiply } from './geometry.mjs';
 
 const BULLET = /^(?:[•◦▪■●○‣–-]|\(?(?:\d{1,3}|\p{L})[.)])\s/u, LEADER = /[.·…\s]{6,}\S{1,6}$/u;
@@ -56,30 +57,90 @@ export function findRegions(pages) {
             regions.push({ label: grid ? 'grid' : 'image', box, ...(grid && { xs, ys }), first: Math.min(...held.map(line => page.lines.indexOf(line))) });
             for (const line of held) free.delete(line);
         }
-        // Lines go on in the order the file writes them, as long as nothing shows that something new begins.
-        const groups = [], lines = [...free];
+        // Order free text lines together with drawn figures/tables so a figure or grid table cannot create a false full-width Y-gap across columns.
+        const groups = [], ordered = orderLines([...free, ...regions]), lines = ordered.filter(item => !item.label);
+        const wordGaps = lines.flatMap(({ words }) => words.slice(1).map((word, i) => Math.max(word.box[0] - words[i].box[2], words[i].box[0] - word.box[2]))).filter(gap => gap > 0);
+        const space = median(wordGaps);
+        const centred = new Set();
+        const upright = line => line && !line.label && !line.column && !line.turned;
+        const wraps = (from, to) => {
+            if (!upright(from) || !upright(to) || from.rtl !== to.rtl || Math.abs(from.size - to.size) >= 0.1 * to.size) return false;
+            const em = to.size, end = to.rtl ? 0 : 2, start = (end + 2) % 4, far = to.rtl ? -1 : 1;
+            const step = (to.box[1] + to.box[3]) / 2 - (from.box[1] + from.box[3]) / 2;
+            if (step <= 0 || step >= 1.9 * em || Math.abs(to.box[start] - from.box[start]) >= 0.15 * em) return false;
+            const edge = far * Math.max(...lines.filter(other => upright(other) && Math.abs(other.size - em) < 0.1 * em).map(({ box }) => far * box[end]));
+            const room = far * (edge - from.box[end]);
+            return room <= Math.abs(to.words[0].box[end] - to.words[0].box[start]) + (space || 0.25 * em);
+        };
+        const startsTogether = (line, neighbour, distance) => {
+            if (!upright(neighbour) || line.rtl !== neighbour.rtl) return false;
+            const start = line.rtl ? 2 : 0;
+            return Math.abs(line.box[start] - neighbour.box[start]) <= Math.max(distance, 0.05 * line.size);
+        };
+        for (let i = 1; i < ordered.length; i += 1) {
+            const a = ordered[i - 1], b = ordered[i];
+            if (!upright(a) || !upright(b) || a.box[3] > b.box[1] || !centredLines([a, b])) continue;
+            // The same margin or flowing wrap is stronger evidence when a line is at the edge of a centred band.
+            const distance = Math.abs((a.box[0] + a.box[2]) - (b.box[0] + b.box[2])) / 2;
+            if (startsTogether(a, ordered[i - 2], distance) || startsTogether(b, ordered[i + 1], distance) || wraps(ordered[i - 2], a) || wraps(b, ordered[i + 1])) continue;
+            centred.add(a);
+            centred.add(b);
+        }
+        // Inside a multi-column group where most lines end short of their column edge (e.g. an index), keep each printed entry separate.
+        const entryGroups = new Set();
+        for (const [id, groupLines] of Map.groupBy(lines.filter(line => line.colGroup), line => line.colGroup)) {
+            if (groupLines.some(line => every(line, 'mono') || BULLET.test(line.text)) || regions.some(region => region.colGroup === id)) continue;
+            let shortCount = 0;
+            for (const [, colLines] of Map.groupBy(groupLines, line => line.column)) {
+                const far = colLines[0].rtl ? -1 : 1, end = colLines[0].rtl ? 0 : 2, start = (end + 2) % 4;
+                const colEdge = far * Math.max(...colLines.map(({ box }) => far * box[end]));
+                shortCount += colLines.filter((line, i) => {
+                    const next = colLines[i + 1];
+                    if (!next) return true;
+                    const room = far * (colEdge - line.box[end]);
+                    const nextWord = Math.abs(next.words[0].box[end] - next.words[0].box[start]);
+                    return room > nextWord + (space || 0.25 * line.size) || Math.abs(next.box[start] - line.box[start]) > 0.15 * line.size;
+                }).length;
+            }
+            if (shortCount > groupLines.length / 2) entryGroups.add(id);
+        }
+        const order = new Map(ordered.map((item, i) => [item, i]));
         for (const line of lines) {
+            if (centred.has(line) || entryGroups.has(line.colGroup)) { groups.push({ lines: [line] }); continue; }
             const group = groups.at(-1), last = group?.lines.at(-1), em = line.size, end = line.turned ? 3 : line.rtl ? 0 : 2, start = (end + 2) % 4, far = line.rtl ? -1 : 1;
-            // The edge of its column: how far the lines go that begin where it begins.
-            const edge = far * Math.max(...lines.filter(({ box, turned }) => turned === line.turned && Math.abs(box[start] - line.box[start]) < 2.5 * em).map(({ box }) => far * box[end]));
-            const beside = last && Math.abs(last.box[3] - line.box[3]) < 0.4 * em && (line.box[0] > last.box[2] || line.rtl && line.box[2] < last.box[0]), step = last && line.box[3] - last.box[3], room = last && far * (edge - last.box[end]);
-            const same = last && Math.abs(last.size - line.size) < 0.1 * em && every(last, 'bold') === every(line, 'bold') && every(last, 'mono') === every(line, 'mono');
-            // The next word would have found room: the line before was ended on purpose.
-            const ended = last && room > Math.abs(line.words[0].box[end] - line.words[0].box[start]) + 0.5 * em && !every(line, 'mono') && !group.cells;
-            const indented = last && far * line.box[start] - Math.min(...group.lines.map(({ box }) => far * box[start])) > 0.8 * em && !BULLET.test(group.lines[0].text);
+            const sameCol = last && last.colGroup === line.colGroup && last.column === line.column;
+            // The right edge of lines at this size, orientation and column, so a large heading or neighbouring column does not widen it.
+            const edge = far * Math.max(...lines.filter(other => other.turned === line.turned && other.colGroup === line.colGroup && other.column === line.column && Math.abs(other.size - em) < 0.1 * em).map(({ box }) => far * box[end]));
+            const disjointX = last && (line.box[0] >= last.box[2] || last.box[0] >= line.box[2]);
+            const beside = sameCol && disjointX && Math.abs((last.box[1] + last.box[3]) / 2 - (line.box[1] + line.box[3]) / 2) < 0.4 * em && (line.box[0] > last.box[2] || line.rtl && line.box[2] < last.box[0]);
+            const step = last && (line.box[1] + line.box[3]) / 2 - (last.box[1] + last.box[3]) / 2, room = last && far * (edge - last.box[end]);
+            const same = sameCol && !centred.has(last) && Math.abs(last.size - line.size) < 0.1 * em && every(last, 'bold') === every(line, 'bold') && every(last, 'mono') === every(line, 'mono');
+            // The next word would have found room: the line before was ended on purpose (unless it clearly continues mid-sentence onto a flush-left lowercase line).
+            const continues = last && !/[.!?…:»”"')\]]$/u.test(last.text.trim()) && /^\p{Ll}/u.test(line.text.trim()) && Math.abs(line.box[start] - last.box[start]) < 0.15 * em;
+            const ended = last && !continues && room > Math.abs(line.words[0].box[end] - line.words[0].box[start]) + (space || 0.25 * em) && !every(line, 'mono') && !group.cells;
+            // A flowing paragraph keeps one margin: flush left (or a first-line indent returning to that margin), never drifting inward or across columns.
+            const overlapX = last && line.box[0] < group.lines[0].box[2] && line.box[2] > group.lines[0].box[0];
+            const margin = last && (group.lines.length === 1
+                ? Math.abs(line.box[start] - last.box[start]) < 0.15 * em || far * (last.box[start] - line.box[start]) > em && far * (line.box[end] - last.box[end]) <= em
+                : Math.abs(line.box[start] - group.lines[1].box[start]) < 0.15 * em);
+            const flows = overlapX && (every(line, 'mono') || group.cells || margin || BULLET.test(group.lines[0].text));
+            const bullet = BULLET.test(line.text) && !(last && !/^[•◦▪■●○‣–-]\s/u.test(line.text) && !/[.!?…:]$/u.test(last.text.trim()) && !BULLET.test(group.lines[0].text));
             if (beside && same) { group.lines.push(line); group.cells = true; }
             else if (same && line.turned && last.turned && !ended && Math.abs(line.box[0] - last.box[0]) < 2.2 * em) group.lines.push(line);
-            else if (same && !line.turned && !last.turned && step > 0 && step < (group.step ? 1.35 * group.step : 1.9 * em) && line.box[0] < group.lines[0].box[2] && !ended && !BULLET.test(line.text) && !(LEADER.test(line.text) !== LEADER.test(last.text)) && (every(line, 'mono') || group.cells || !indented)) { group.lines.push(line); group.step ||= step; }
+            else if (same && !line.turned && !last.turned && flows && step > 0 && step < (group.step ? 1.35 * group.step : 1.9 * em) && !ended && !bullet && !(LEADER.test(line.text) !== LEADER.test(last.text))) { group.lines.push(line); group.step ||= step; }
             else groups.push({ lines: [line] });
         }
         for (const { lines } of groups) {
             const [line] = lines, code = lines.every(line => every(line, 'mono')), large = median(lines.map(({ size }) => size)) / body, short = lines.length < 4 && lines.reduce((sum, { text }) => sum + text.length, 0) < 200;
             const title = short && !code && !line.turned && !/^[•◦▪■●○‣]/u.test(line.text) && /\p{L}/u.test(line.text) && (large > 1.15 || !bold && large > 0.9 && lines.every(line => every(line, 'bold')) && !/[.,;:]$/u.test(lines.at(-1).text));
-            regions.push({ label: code ? 'algorithm' : title ? large > 1.6 ? 'doc_title' : 'paragraph_title' : lines.every(({ text }) => LEADER.test(text)) ? 'content' : 'text', box: lines.map(({ box }) => box).reduce(join), first: page.lines.indexOf(line), lines });
+            regions.push({ label: code ? 'algorithm' : title ? large > 1.6 ? 'doc_title' : 'paragraph_title' : lines.every(({ text }) => LEADER.test(text)) ? 'content' : 'text', box: lines.map(({ box }) => box).reduce(join), first: order.get(line), lines, ...(centred.has(line) && { align: 'center' }), ...(line.column && { column: line.column, colGroup: line.colGroup }) });
         }
-        // A picture stands where it is printed: after what stands above it.
+        // A picture or drawn table stands where XY-cut placed it (respecting columns), or after what stands above it.
         const parts = regions.filter(({ lines }) => lines);
-        for (const picture of regions.filter(({ lines }) => !lines).sort((a, b) => a.box[1] - b.box[1])) { const over = ({ box }) => box[0] < picture.box[2] && picture.box[0] < box[2], above = parts.findLastIndex(part => over(part) && part.box[3] <= picture.box[1] + body), below = parts.findIndex(part => over(part) && part.box[1] > picture.box[1]); parts.splice(above >= 0 ? above + 1 : below >= 0 ? below : parts.length, 0, picture); }
+        for (const picture of regions.filter(({ lines }) => !lines).sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))) {
+            const at = parts.findIndex(part => (order.get(part.lines?.[0] ?? part) ?? 0) > (order.get(picture) ?? Infinity));
+            parts.splice(at < 0 ? parts.length : at, 0, picture);
+        }
         // Words set sideways at the edge of an upright page stand beside what is printed next to them.
         const lies = ({ lines }) => lines?.every(line => Math.abs(Math.abs(line.turn) - Math.PI / 2) < 0.1 && !line.stands);
         for (const part of parts.filter(lies)) { parts.splice(parts.indexOf(part), 1); const at = parts.findIndex(({ box }) => box[3] > part.box[1]); parts.splice(at < 0 ? parts.length : at, 0, { ...part, label: 'lying', turn: part.lines[0].turn }); }

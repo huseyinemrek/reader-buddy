@@ -5,13 +5,16 @@
 .document p.entry, .document p.entry > a { display: flex; gap: .4em; align-items: baseline; color: inherit; text-decoration: none; flex: 1; } .document .dots { flex: 1; min-width: 1em; border-bottom: .12em dotted currentColor; opacity: .45; }
 .document :is(h1, h2, h3, h4) { font-weight: 400; line-height: 1.25; margin: 0; text-wrap: balance; break-after: avoid; }
 .document .center { text-align: center; } .document .right { text-align: right; }
+.document .columns { display: grid; align-items: start; margin-block-start: var(--paragraph, 0.75em); }
+.document .column { min-width: 0; }
+.document .column > :first-child { margin-block-start: 0; }
 .document blockquote { margin: 0; }
 .document ul { list-style: none; margin: 0; padding-inline-start: 1.7em; }
 .document li { margin: 0; } .document li > .marker { display: inline-block; min-width: 1.3em; margin-inline-start: -1.5em; }
 .document figure { margin: 0; text-align: center; break-inside: avoid; } .document figure.right { text-align: right; } .document figure.left { text-align: left; }
 .document img { max-width: 100%; height: auto; }
 .document figcaption { font-size: .85em; line-height: 1.4; margin-top: .6em; opacity: .8; text-align: left; }
-.document figure.table { overflow-x: auto; text-align: left; }
+.document figure.table { display: block; overflow-x: auto; text-align: left; }
 .document table { border-collapse: collapse; font-size: .84em; line-height: 1.4; width: 100%; }
 .document :is(td, th) { padding: .45em .7em; vertical-align: top; text-align: start; border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
 .document th { border-bottom-width: 2px; }
@@ -32,6 +35,8 @@
 .document .tint { color: color-mix(in oklab, var(--tint) 70%, currentColor); }
 /* Words set sideways at the edge of the page stand there beside the text. */
 .document :is(.lying-down, .lying-up) { writing-mode: vertical-rl; float: right; margin: 0 0 1em 1em !important; } .document :is(.lying-down, .lying-up).left { float: left; margin: 0 1em 1em 0 !important; } .document .lying-up { transform: rotate(180deg); }
+/* Words that lie askew on the page do so here, in the room they take there. */
+.document .tilted { display: grid; place-content: center; max-width: 100%; text-indent: 0; white-space: nowrap; } .document .tilted.right { margin-inline-start: auto; } .document .tilted > span { rotate: var(--tilt); }
 .document .goes-on { margin-block-start: 0 !important; text-indent: 0; }
 /* Words that run down the printed page, or lie on it, do so here. */
 .document .way { max-height: 90vh; overflow: auto; } .document .way img { max-height: 100%; }

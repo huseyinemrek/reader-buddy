@@ -17,16 +17,16 @@ function mostImportant(open, weights) {
     return taken;
 }
 
-/** `state`: { open, alias, weights, title, series, image(entry), typeOf(entry), leadOf(entry), go(key), read(key), center }. */
-export function drawConcepts({ open, alias, weights, title, series, image, typeOf, leadOf, go, read, center }) {
-    const known = new Map(open.map(entry => [entry.key, entry])), middle = known.get(center), out = middle ? tiesOf(middle, alias).filter(({ key }) => known.has(key)) : [];
+/** `state`: { open, weights, title, series, image(entry), typeOf(entry), leadOf(entry), go(key), read(key), center }. */
+export function drawConcepts({ open, weights, title, series, image, typeOf, leadOf, go, read, center }) {
+    const known = new Map(open.map(entry => [entry.key, entry])), middle = known.get(center), out = middle ? tiesOf(middle).filter(({ key }) => known.has(key)) : [];
     const cards = middle ? [
         ...out.map(({ key, relation }) => ({ entry: known.get(key), relation, away: true })),
-        ...open.filter(({ key }) => key !== center && !out.some(tie => tie.key === key)).flatMap(entry => { const tie = tiesOf(entry, alias).find(({ key }) => key === center); return tie ? [{ entry, relation: tie.relation, away: false }] : []; }).sort((a, b) => weights.get(b.entry.key) - weights.get(a.entry.key))
+        ...open.filter(({ key }) => key !== center && !out.some(tie => tie.key === key)).flatMap(entry => { const tie = tiesOf(entry).find(({ key }) => key === center); return tie ? [{ entry, relation: tie.relation, away: false }] : []; }).sort((a, b) => weights.get(b.entry.key) - weights.get(a.entry.key))
     ].slice(0, CARDS) : mostImportant(open, weights).map(entry => ({ entry }));
     const thumb = (entry, name) => { const src = image(entry); return src && h('img', { class: name, src, alt: '' }); };
     const card = ({ entry, relation, away }) => {
-        const more = tiesOf(entry, alias).filter(({ key }) => key !== center && known.has(key)).slice(0, MORE), type = typeOf(entry);
+        const more = tiesOf(entry).filter(({ key }) => key !== center && known.has(key)).slice(0, MORE), type = typeOf(entry);
         const element = h('li', { class: 'concept-card' }, relation && h('span', { class: 'concept-relation', 'data-out': String(away) }, relation),
             h('button', { type: 'button', class: 'concept-name', onclick: () => go(entry.key) }, thumb(entry, 'concept-thumb'), h('span', {}, h('strong', {}, entry.title), type && h('small', {}, type))),
             more.length > 0 && h('ul', { class: 'concept-more' }, more.map(({ relation: how, to, key }) => h('li', {}, `${how}: `, h('button', { type: 'button', onclick: () => go(key) }, known.get(key)?.title || to)))));
@@ -53,7 +53,7 @@ export function drawConcepts({ open, alias, weights, title, series, image, typeO
     const watch = new ResizeObserver(connect);
     watch.observe(stage);
     const list = h('datalist', { id: 'concept-names' }, open.map(entry => h('option', { value: entry.title })));
-    const find = h('input', { type: 'search', list: 'concept-names', placeholder: t('conceptMap.find'), 'aria-label': t('conceptMap.findLabel'), onchange: () => { const key = alias.get(subjectKey(find.value)) || subjectKey(find.value); if (known.has(key)) go(key); } });
+    const find = h('input', { type: 'search', list: 'concept-names', placeholder: t('conceptMap.find'), 'aria-label': t('conceptMap.findLabel'), onchange: () => { const key = subjectKey(find.value); if (known.has(key)) go(key); } });
     const example = cards.find(({ relation, away }) => relation && away);
     const element = h('section', { class: 'concept-map' }, h('div', { class: 'concept-bar' }, h('div', { class: 'concept-steps' }, middle && h('button', { type: 'button', onclick: () => go(null) }, icon('back'), t('conceptMap.whole'))), find, list), stage,
         example && h('p', { class: 'concept-hint' }, `${t('conceptMap.readArrows')} ${middle.title} → ${example.relation} → ${example.entry.title}.`));

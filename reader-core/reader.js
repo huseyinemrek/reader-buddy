@@ -10,7 +10,8 @@ import { PositionKeeper } from './position.js';
 import { createTocSidebar, createSettingsSidebar, showNotes, showBookmark, showPageJump, askConfirm } from './panels.js';
 import { BookSearch } from './search.js';
 import { listen, followChoice, tuckAway } from './hands.js';
-import { readChapters } from './epub.js';
+import { installCopy } from './copy.js';
+import { installFootnotes, readChapters } from './epub.js';
 import { chat, openPlace, go as navigateTo, uploadFiles } from './bridge.js';
 import { letterAt, light, rangeOf } from './text.js';
 
@@ -79,7 +80,7 @@ export class Reader {
         }, this.pagedText, icon('external'));
 
         const turnZone = (side, name, labelKey, by) => h('div', { class: `page-turn-zone ${side}` },
-            h('button', { type: 'button', class: 'round paged-nav-btn', title: t(labelKey), 'aria-label': t(labelKey), onclick: () => this.view.step(by) }, icon(name)));
+            h('button', { type: 'button', class: 'round paged-nav-btn', title: t(labelKey), 'aria-label': t(labelKey), onclick: () => this.view.turn(by) }, icon(name)));
         const turn = h('nav', { class: 'turn', 'aria-label': t('reader.turnPage') },
             turnZone('prev', 'back', 'reader.prevPage', -1), turnZone('next', 'next', 'reader.nextPage', 1));
 
@@ -115,6 +116,7 @@ export class Reader {
         const find = () => this.search.open(), next = event => this.search.step(event.shiftKey ? -1 : 1);
         listen(this.view, {
             signal, isBusy: () => this.draggingSplitter,
+            source: this.originals.element,
             keys: {
                 '/': find, 'ctrl+f': find, f3: next, 'ctrl+g': next,
                 'ctrl++': zoom(1.1), 'ctrl+=': zoom(1.1), 'ctrl+-': zoom(1 / 1.1), 'ctrl+_': zoom(1 / 1.1), 'ctrl+0': zoom('fit'),
@@ -128,6 +130,7 @@ export class Reader {
                 }
             }
         });
+        installCopy(this.text, { signal }); installFootnotes(this.text, { signal });
         followChoice(this.view, choose, { signal });
         this.view.screen.addEventListener('scroll', () => {
             this.originals.manual = false;
@@ -312,6 +315,7 @@ export class Reader {
         const page = this.pages && pageOf(this.view.blocks[place.index]);
         this.line.style.width = `${progress}%`;
         this.where.textContent = [this.contents[this.section()]?.title, page ? `${page} / ${this.pages}` : '', `%${Math.floor(progress)}`].filter(Boolean).join('  ·  ');
+        chat.look();
         const info = this.pageInfo();
         this.pagedText.textContent = t('app.pageOf', { page: info.current, total: info.total });
         this.tocSidebar.updateActive(place.index);

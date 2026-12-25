@@ -76,11 +76,12 @@ export function wordMapper(text) {
 
 export function createEdgeSpeech({ connection = () => ({ url: directConnectionUrl() }), WebSocketClass = globalThis.WebSocket, retryMs = 600 } = {}) {
     async function* attempt(text, voice, rate, signal) {
+        const parts = speechParts(text), map = wordMapper(text), queue = [];
+        if (!parts.length) throw Object.assign(new Error(t('tts.noAudio')), { fatal: true });
         const { url } = await connection();
         signal?.throwIfAborted();
         const socket = new WebSocketClass(`${url}&ConnectionId=${hex()}`);
         socket.binaryType = 'arraybuffer';
-        const parts = speechParts(text), map = wordMapper(text), queue = [];
         let wake = null, failure = null, finished = false, timer = null, part = 0, partBytes = 0, audioBytes = 0, compensation = 0;
         const notify = () => { wake?.(); wake = null; };
         const close = () => { clearTimeout(timer); try { socket.close(); } catch { /* Already closed. */ } };
@@ -103,7 +104,9 @@ export function createEdgeSpeech({ connection = () => ({ url: directConnectionUr
             if (typeof data === 'string') {
                 const split = data.indexOf('\r\n\r\n'), head = data.slice(0, split);
                 if (/^Path:audio\.metadata\r?$/mu.test(head)) {
-                    for (const item of JSON.parse(data.slice(split + 4)).Metadata || []) {
+                    let meta = null;
+                    try { meta = JSON.parse(data.slice(split + 4)); } catch { /* Malformed metadata frame; audio still plays. */ }
+                    for (const item of meta?.Metadata || []) {
                         if (item.Type !== 'WordBoundary') continue;
                         const at = map(unescapeXml(item.Data?.text?.Text || ''));
                         if (at !== null) queue.push({ word: { charIndex: at, offset: Math.round((item.Data.Offset + compensation) / 10000) } });
@@ -114,7 +117,7 @@ export function createEdgeSpeech({ connection = () => ({ url: directConnectionUr
                     partBytes = 0;
                     compensation = Math.floor(audioBytes * 8 * 10_000_000 / 48_000);
                     if (++part < parts.length) sendPart();
-                    else if (!audioBytes) fail(new Error(t('server.ttsAudio', { error: 'NoAudioReceived' })));
+                    else if (!audioBytes) fail(Object.assign(new Error(t('server.ttsAudio', { error: 'NoAudioReceived' })), { fatal: true }));
                     else { finished = true; close(); notify(); }
                 }
             } else {
@@ -146,9 +149,13 @@ export function createEdgeSpeech({ connection = () => ({ url: directConnectionUr
                 for await (const event of attempt(text, voice, rate, signal)) { audio ||= Boolean(event.audio); yield event; }
                 return;
             } catch (error) {
-                if (audio || signal?.aborted || tries >= ATTEMPTS) throw error;
-                await new Promise(resolve => setTimeout(resolve, retryMs * tries));
-                signal?.throwIfAborted();
+                if (error?.fatal || audio || signal?.aborted || tries >= ATTEMPTS) throw error;
+                await new Promise((resolve, reject) => {
+                    if (signal?.aborted) { reject(signal.reason); return; }
+                    const onAbort = () => { clearTimeout(timer); reject(signal.reason); };
+                    const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, retryMs * 2 ** (tries - 1));
+                    signal?.addEventListener('abort', onAbort, { once: true });
+                });
             }
         }
     };

@@ -32,7 +32,7 @@ function normalizeFontSize(value) {
 }
 
 /** Parses XHTML strictly when valid, falling back to HTML after closing non-void self-closed tags. */
-export function parseBookHtml(source) {
+function parseBookHtml(source) {
     const text = String(source ?? '');
     if (XHTML_HINT.test(text)) {
         const xml = new DOMParser().parseFromString(text, 'application/xhtml+xml');
@@ -63,7 +63,7 @@ function markFootnotes(section) {
     }
 }
 
-export function showFootnote(target) {
+function showFootnote(target) {
     const clone = target.cloneNode(true);
     clone.removeAttribute('id');
     for (const child of clone.querySelectorAll('[id]')) child.removeAttribute('id');

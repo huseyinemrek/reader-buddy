@@ -10,7 +10,7 @@ import { say } from '../../server/http.mjs';
 
 export const PROVIDER_ID = 'google-ai-pro';
 export const PROVIDER_NAME = 'Google AI Pro';
-export const ACP_API = 'antigravity-acp';
+const ACP_API = 'antigravity-acp';
 export const MAX_TURN_BYTES = 150 * 1024;
 export const CONTROL_TIMEOUT_MS = 20_000;
 export const TOOL_TIMEOUT_MS = 600_000;

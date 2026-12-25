@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openStore } from '../models/store.mjs';
+import { importMap } from './import/map.mjs';
 import { importWikis } from './import/wikis.mjs';
 
 const PROVIDERS = { gemini: 'google-ai-ultra', gpt: 'openai-codex', claude: 'anthropic', grok: 'xai' };
@@ -50,7 +51,7 @@ export function importLibrary(from, to) {
         }
         books += 1;
     }
-    const chats = importChats(old, store), wiki = importWikis(old, store);
+    const chats = importChats(old, store), wiki = importWikis(old, store), map = importMap(old, store);
     store.db.close(); old.close();
-    return { books, notes, chats, ...wiki, skipped };
+    return { books, notes, chats, ...wiki, map, skipped };
 }

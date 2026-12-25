@@ -1,6 +1,6 @@
 // Wikis, wiki background work, pictures, and character voices/portraits.
 import { Refusal, body, languageOf, say, written } from '../http.mjs';
-import { subjectKey } from '../../reader-core/wiki/names.js';
+import { BOOK_PAGE, subjectKey } from '../../reader-core/wiki/names.js';
 
 // A drawing by a model is an image and nothing more: opened by itself it can run nothing and load nothing.
 const picture = ({ type, image }) => ({
@@ -52,10 +52,10 @@ export function createWikiController() {
         }
         // A page of the series may begin in a volume that has no entry of that name.
         const names = new Set(wikis.articles(wiki.id).map(({ title }) => subjectKey(title)));
-        const own = pages.filter(({ subject, covers }) => covers && !names.has(subject)).map(({ title, topic }) => ({ id: 0, topic: topic || title, title, character: null }));
+        const own = pages.filter(({ subject }) => subject !== BOOK_PAGE && !names.has(subject)).map(({ title, topic }) => ({ id: 0, topic: topic || title, title, character: null }));
         return {
             ...wiki, current: Boolean(wiki.current), title: book.title, format: book.format, progress: book.progress || 0,
-            sections: measured.titles, own: shown.get('#book') || null, remarks: wikis.remarks(wiki.id),
+            sections: measured.titles, own: shown.get(BOOK_PAGE) || null, remarks: wikis.remarks(wiki.id),
             articles: [...wikis.articles(wiki.id), ...own].map(({ id, topic, title, character }) => {
                 const key = subjectKey(title);
                 return {

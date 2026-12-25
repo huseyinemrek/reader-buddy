@@ -14,7 +14,7 @@ export function attribute(tag, name) {
     return match ? (match[2] ?? match[3] ?? match[4] ?? '') : '';
 }
 
-export function decodeEntities(value) {
+function decodeEntities(value) {
     return String(value || '')
         .replace(/&#(x?)([\da-f]+);/giu, (whole, hex, code) => {
             const point = parseInt(code, hex ? 16 : 10);
@@ -25,7 +25,7 @@ export function decodeEntities(value) {
 
 export const textOf = value => decodeEntities(String(value || '').replace(/<[^>]+>/gu, '')).replace(/\s+/gu, ' ').trim();
 
-export function safeDecode(value) {
+function safeDecode(value) {
     try { return decodeURIComponent(value); } catch { return value; }
 }
 

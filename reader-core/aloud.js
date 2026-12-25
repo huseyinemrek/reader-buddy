@@ -4,13 +4,19 @@ import { t, locale } from '../frontend/src/i18n/index.js';
 import { guessLanguage, stretches, voiceName } from './spoken.js';
 import { letterAt, light, rangeOf } from './text.js';
 
-const AHEAD = 3, SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
+const AHEAD = 4, SPEEDS = Array.from({ length: 36 }, (_, i) => Number((0.5 + i * 0.1).toFixed(1)));
 let serverVoicesCache = null;
 
 /** The voices of the server: asked for word by word and played as one file, so any speed is there at once. */
 class ServerVoice {
     constructor(name, signal) { this.name = name; this.signal = signal; }
-    prepare(text) { const sound = api('/speech', { method: 'POST', body: { text, voice: this.name }, signal: this.signal }); sound.catch(() => { /* Told when its turn comes. */ }); return sound; }
+    prepare(text) {
+        const timeout = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(60000) : null;
+        const signal = timeout && typeof AbortSignal?.any === 'function' ? AbortSignal.any([this.signal, timeout]) : this.signal;
+        const sound = api('/speech', { method: 'POST', body: { text, voice: this.name }, signal });
+        sound.catch(() => { /* Told when its turn comes. */ });
+        return sound;
+    }
     async say(sound, { onword, speed }) {
         const { audio, words } = await sound, address = URL.createObjectURL(new Blob([Uint8Array.from(atob(audio), letter => letter.charCodeAt(0))])), player = this.player = new Audio(address);
         player.preservesPitch = true; player.playbackRate = speed;
@@ -49,7 +55,7 @@ class BrowserVoice {
     setSpeed() { return false; }
 }
 
-const maxSpeedFor = (kind, name) => kind === 'api' || /Online \(Natural\)/u.test(name) ? 2 : /^Google /u.test(name) ? 4 : 4;
+const maxSpeedFor = (kind, name) => kind === 'browser' && /Online \(Natural\)/u.test(name) ? 2 : 4;
 const defaultSpeech = { voices: () => api('/speech/voices'), create: (name, signal) => new ServerVoice(name, signal) };
 
 export class Aloud {
@@ -64,8 +70,9 @@ export class Aloud {
         this.notify = notify;
         this.onState = onState;
 
-        const savedSpeed = storage.get('voice.speed', 1);
-        const speedOptions = () => SPEEDS.map(speed => h('option', { value: String(speed), selected: speed === savedSpeed }, `${Number.isInteger(speed) ? `${speed}.0` : speed}x`));
+        const rawSpeed = Number(storage.get('voice.speed', 1)) || 1;
+        const savedSpeed = Math.min(4, Math.max(0.5, Math.round(rawSpeed * 10) / 10));
+        const speedOptions = () => SPEEDS.map(speed => h('option', { value: String(speed), selected: speed === savedSpeed }, `${speed.toFixed(1)}x`));
         const sourceOptions = () => [h('option', { value: 'api' }, t('tts.engineApi')), h('option', { value: 'browser' }, t('tts.engineBrowser'))];
 
         if (controls) {
@@ -254,15 +261,42 @@ export class Aloud {
             if (signal.aborted) return;
             if (!voice) throw new Error(t('tts.noVoices'));
             const engine = this.engine = this.source.value === 'api' && this.serverList.length ? this.speech.create(voice, signal) : new BrowserVoice(voice, signal);
+            const track = raw => {
+                const state = { done: false, failed: false, sound: raw };
+                const promise = Promise.resolve(raw).then(value => { state.done = true; return value; }, error => { state.done = true; state.failed = true; throw error; });
+                promise.catch(() => {});
+                state.promise = promise;
+                return state;
+            };
             for (let cursor = from; cursor;) {
                 const plan = stretches(this.reader.view.blocks, cursor), ready = [];
-                const more = () => { while (ready.length < AHEAD) { const { done, value } = plan.next(); if (done) return; ready.push({ stretch: value, sound: engine.prepare(value.text) }); } };
+                // Keep AHEAD stretches preparing in parallel so throttled multilingual voices stay well ahead of playback.
+                const more = () => {
+                    while (ready.length < AHEAD) {
+                        const { done, value } = plan.next();
+                        if (done) return;
+                        ready.push({ stretch: value, prepared: track(engine.prepare(value.text)) });
+                    }
+                };
                 for (more(); ready.length;) {
-                    const { stretch, sound } = ready.shift();
+                    const { stretch, prepared } = ready.shift();
                     more();
+                    let current = prepared;
                     this.mark(stretch.placeOf(0));
-                    if (this.state !== 'paused') { this.show('loading'); await sound; if (signal.aborted) return; if (this.state !== 'paused') this.show('playing'); }
-                    await engine.say(sound, { speed: Number(this.speed.value), onword: letter => { if (!signal.aborted) this.mark(stretch.placeOf(letter)); } });
+                    if (!current.done && this.state !== 'paused') this.show('loading');
+                    for (let tries = 0; tries < 3; tries += 1) {
+                        try { await current.promise; break; }
+                        catch (error) {
+                            if (signal.aborted || tries === 2) throw error;
+                            if (this.state !== 'paused') this.show('loading');
+                            await new Promise(resolve => setTimeout(resolve, 400 * (tries + 1)));
+                            if (signal.aborted) return;
+                            current = track(engine.prepare(stretch.text));
+                        }
+                    }
+                    if (signal.aborted) return;
+                    if (this.state !== 'paused') this.show('playing');
+                    await engine.say(current.sound, { speed: Number(this.speed.value), onword: letter => { if (!signal.aborted) this.mark(stretch.placeOf(letter)); } });
                     if (signal.aborted) return;
                 }
                 cursor = await this.reader.more?.(this.at, signal);

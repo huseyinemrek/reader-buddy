@@ -253,7 +253,10 @@ test('the chat answers beside the book, shows its sources there, and its change 
     await page.click('.ai-msg-undo');
     await page.waitForFunction(() => !document.querySelector('.ai-msg-undo'));
     assert.equal(store.book(book.id).to_read, 0);
-    await page.$eval('#ai-new-chat', button => button.click()); await page.$eval('#ai-chat-list button', button => button.click());
+    await page.$eval('#ai-new-chat', button => button.click());
+    await page.click('#ai-history-tab');
+    await page.waitForSelector('#personal-ai.has-sidebar #ai-chat-list .ai-chat-pick');
+    await page.$eval('#ai-chat-list .ai-chat-pick', button => button.click());
     await page.waitForSelector('.ai-inline-cite');
     assert.equal(await page.$eval('.ai-user', element => element.textContent), 'Lamba nerede?');
     assert.deepEqual(problems, []);
@@ -312,6 +315,24 @@ test('it reads aloud from the place, marks each word, waits, goes on and follows
     assert.deepEqual(problems, []);
 });
 
+test('a dragged book stays in its place while the hand holds still', { skip }, async t => {
+    const { page, add, site } = await openSite(t);
+    for (let i = 1; i <= 14; i += 1) await add(`Book ${i}.pdf`, makePdf([[[`${i}`, 60, 500]]]));
+    await page.goto(site); await page.waitForFunction(() => document.querySelectorAll('[data-id]').length === 14);
+    const middles = await page.$$eval('[data-id] .cover', covers => covers.map(cover => { const { left, top, width, height } = cover.getBoundingClientRect(); return [left + width / 2, top + height / 2]; })), across = middles.filter(([, y]) => y === middles[0][1]).length;
+    const [x, y] = middles[across + 1];   // from the second row to the end of the first, where the others wrap around
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 20, y);
+    await page.evaluate(() => { window.moves = 0; new MutationObserver(list => { window.moves += list.filter(({ addedNodes }) => addedNodes.length).length; }).observe(document.querySelector('[data-id]').parentElement, { childList: true }); });
+    for (const [to, at] of [[across - 1, 60], [across, 0], [across - 1, 70], [across - 2, -60]]) {
+        await page.mouse.move(middles[to][0] + at, middles[to][1], { steps: 3 });
+        await new Promise(resolve => setTimeout(resolve, 60));
+        const before = await page.evaluate(() => window.moves);
+        await new Promise(resolve => setTimeout(resolve, 500));
+        assert.equal(await page.evaluate(() => window.moves), before, 'nothing moves under a hand that holds still');
+    }
+    await page.mouse.up();
+});
+
 test('a dragged cover never stays behind', { skip }, async t => {
     const { page, site, add, problems } = await openSite(t);
     for (const title of ['Bir', 'Iki']) await add(`${title}.epub`, makeEpub({ title, chapters: 1, paragraphs: 1 }));
@@ -355,6 +376,49 @@ test('the PDF moves with the text without a jump, and stands page by page where 
     assert.deepEqual(await shown(), [before]); assert.ok(await top() > 0);
     await page.evaluate(() => document.querySelector('[data-mode="scroll"]').click());
     await page.waitForFunction(() => [...document.querySelectorAll('.printed')].every(sheet => sheet.offsetHeight));
+});
+
+test('a PDF never opened before begins with its first page, page by page too', { skip }, async t => {
+    const { page, add, read, where, click, settled, problems } = await openSite(t);
+    await read(await add('x.pdf', makePdf(PAGES)));
+    await click('Ayarlar');
+    await page.evaluate(() => document.querySelector('[data-mode=paged]').click()); await settled();
+    await read(await add('y.pdf', makePdf(PAGES)));
+    assert.match(await where(), /1 \/ 12/u);
+    assert.match(await page.$eval('.shown-leaf', leaf => leaf.textContent), /Part 1/u);
+    for (let i = 0; i < 6 && /1 \/ 12/u.test(await where()); i += 1) { await page.keyboard.press('PageDown'); await new Promise(resolve => setTimeout(resolve, 700)); }
+    assert.match(await where(), /2 \/ 12/u);
+    assert.deepEqual(problems, []);
+});
+
+test('PDF arrows turn whole sheets, and the wheel at the edge of the source turns both panes', { skip }, async t => {
+    const { page, add, read, click, problems } = await openSite(t);
+    await read(await add('sheets.pdf', makePdf(PAGES)));
+    await click('Ayarlar');
+    await page.evaluate(() => document.querySelector('[data-mode=paged]').click());
+    await page.keyboard.press('Escape');
+    const together = number => page.waitForFunction(n => {
+        const text = document.querySelector('.shown-leaf [data-page]'), sheet = document.querySelectorAll('.printed')[n - 1];
+        return text?.dataset.page === String(n) && text.offsetHeight && sheet?.offsetHeight &&
+            document.querySelector('.where').textContent.includes(`${n} / 12`);
+    }, {}, number);
+    await together(1);
+    assert.ok(await page.$eval('.view', view => view.scrollHeight > view.clientHeight));
+    await page.keyboard.press('ArrowRight');
+    await together(2);
+    await page.$eval('.page-turn-zone.prev button', button => button.click());
+    await together(1);
+    const point = await page.$eval('.originals', pane => {
+        pane.scrollTop = pane.scrollHeight;
+        const box = pane.getBoundingClientRect();
+        return [box.left + box.width / 2, box.top + box.height / 2];
+    });
+    await page.mouse.move(...point);
+    await page.mouse.wheel({ deltaY: 120 });
+    await together(2);
+    await page.keyboard.press('ArrowLeft');
+    await together(1);
+    assert.deepEqual(problems, []);
 });
 
 test('the words in a picture are read aloud, and the picture is marked meanwhile', { skip }, async t => {

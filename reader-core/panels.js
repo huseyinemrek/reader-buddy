@@ -6,7 +6,7 @@ import { noteCard } from './note-card.js';
 
 const start = element => ({ block: keyOf(element), char: 0 });
 
-export function timeAgo(time) {
+function timeAgo(time) {
     if (!time) return '';
     const minutes = Math.round((Date.now() - time) / 60000);
     if (minutes < 1) return t('time.now');

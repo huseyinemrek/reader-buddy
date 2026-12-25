@@ -5,8 +5,8 @@ import { Refusal } from '../http.mjs';
 import { LOCAL_READER, openAccounts, validUid } from '../models/accounts.mjs';
 
 export { LOCAL_READER, validUid };
-export const ASSET_COOKIE = 'reader_assets';
-export const ASSET_SESSION_MS = 3 * 60 * 60 * 1000;
+const ASSET_COOKIE = 'reader_assets';
+const ASSET_SESSION_MS = 3 * 60 * 60 * 1000;
 
 const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/iu;
 const GOOGLE_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
@@ -45,7 +45,7 @@ async function getGooglePublicCerts(now = Date.now) {
 }
 
 /** Verifies a Firebase ID token (RS256 JWT): signature, expiry, issued-at, audience, issuer and subject. */
-export async function verifyFirebaseToken(token, expectedProjectId, { certs, now = Date.now } = {}) {
+async function verifyFirebaseToken(token, expectedProjectId, { certs, now = Date.now } = {}) {
     if (!token || typeof token !== 'string') throw new Refusal(401, 'server.noToken');
     const parts = token.split('.');
     if (parts.length !== 3) throw new Refusal(401, 'server.badJwt');

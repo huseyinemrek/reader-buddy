@@ -1,0 +1,286 @@
+/* Library Map (Atlas): values matched to the original design, supporting dark/light/black themes and mobile (390 px). */
+/* Inside the wiki: as strong as its own rules. */
+#wiki-view {
+.map-shell {
+    --atlas-void: #0a0e0d; --atlas-panel: #121917; --atlas-surface: #19211f; --atlas-surface-hi: #202c29;
+    --atlas-hairline: rgba(228, 238, 236, 0.085); --atlas-hairline-strong: rgba(228, 238, 236, 0.15);
+    --atlas-ink: #eeeae0; --atlas-muted: #92a4a0; --atlas-violet: #8ac1b3;
+    --atlas-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    min-width: 0; padding: clamp(18px, 2.5vw, 32px); color: var(--atlas-ink); color-scheme: dark; font-size: 15px;
+}
+.map-shell :is(h2, h3, h4, h5, p, ol, ul, dl, dd) { margin: 0; }
+.map-shell :is(h2, h3) { font-family: var(--serif); line-height: 1.22; text-wrap: balance; }
+.map-shell button {
+    border: 1px solid transparent; border-radius: 9px; background: rgba(255, 255, 255, 0.05);
+    color: var(--atlas-ink); padding: 8px 13px; min-height: 0;
+    transition: background-color 150ms var(--atlas-ease), border-color 150ms var(--atlas-ease), color 150ms var(--atlas-ease);
+}
+.map-shell button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.095); }
+.map-shell button:disabled { opacity: .45; cursor: default; }
+.map-shell :is(input:not([type="checkbox"], [type="range"]), select, textarea) {
+    width: 100%; min-width: 0; min-height: 0; padding: 8px 11px;
+    border: 1px solid var(--atlas-hairline-strong); border-radius: 9px;
+    background: var(--atlas-void); color: var(--atlas-ink);
+}
+.map-shell input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--atlas-violet); flex: none; }
+.map-shell .icon { width: 16px; height: 16px; }
+.map-shell :focus-visible { outline: 2px solid var(--atlas-violet); outline-offset: 2px; }
+.atlas-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; padding-bottom: 14px; border-bottom: 1px solid var(--atlas-hairline); }
+.atlas-title-block { flex: 1 1 220px; min-width: 0; }
+.atlas-heading h2 { font-size: clamp(22px, 2.3vw, 28px); font-weight: 600; letter-spacing: -0.02em; }
+.atlas-info { margin-top: 5px; font-size: 13px; color: var(--atlas-muted); font-variant-numeric: tabular-nums; line-height: 1.45; }
+.atlas-update-toggle { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; }
+.atlas-update-toggle::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+.atlas-update-toggle[aria-expanded="true"]::after { transform: rotate(225deg) translateY(-2px); }
+
+.atlas-status { margin: 12px 0; padding: 10px 14px; border-radius: 10px; background: var(--atlas-surface); border: 1px solid var(--atlas-hairline); color: var(--atlas-violet); font-size: 13.5px; }
+.atlas-status.is-failed { color: #fca5a5; border-color: rgba(220, 38, 38, 0.35); background: rgba(127, 29, 29, 0.16); }
+.atlas-quota-alts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.atlas-running { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 12px 0 6px; font-size: 13px; color: var(--atlas-muted); font-variant-numeric: tabular-nums; }
+.atlas-progress { flex: 1; min-width: 100px; height: 6px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.12); }
+.atlas-progress::-webkit-progress-bar { background: transparent; }
+.atlas-progress::-webkit-progress-value { background: var(--atlas-violet); }
+.atlas-progress::-moz-progress-bar { background: var(--atlas-violet); }
+.atlas-empty { margin: 18px 0; padding: 24px 20px; border: 1px dashed var(--atlas-hairline-strong); border-radius: 14px; background: rgba(255, 255, 255, 0.02); color: var(--atlas-muted); font-size: 14.5px; }
+.atlas-empty strong { display: block; margin-bottom: 6px; color: var(--atlas-ink); font-family: var(--serif); font-size: 18px; }
+
+.atlas-update-panel { margin: 12px 0 14px; padding: 14px; border: 1px solid var(--atlas-hairline); border-radius: 12px; background: var(--atlas-surface); display: grid; gap: 12px; }
+.atlas-models { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.atlas-models label { display: grid; gap: 4px; font-size: 11.5px; font-weight: 500; color: var(--atlas-muted); min-width: 150px; flex: 0 1 230px; }
+.atlas-models select { padding: 7px 10px; font-size: 13px; background: var(--atlas-panel); }
+.atlas-context-mode-row { display: grid; gap: 5px; padding: 10px 12px; border-radius: 9px; background: rgba(255, 255, 255, 0.025); border: 1px solid var(--atlas-hairline); }
+.atlas-context-mode-row label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 500; }
+.atlas-context-mode-row select { width: auto; min-width: 210px; }
+.atlas-context-mode-hint { font-size: 11.5px; color: var(--atlas-muted); line-height: 1.45; }
+.atlas-settings-details { border-top: 1px solid var(--atlas-hairline); padding-top: 10px; }
+.atlas-settings-details summary { cursor: pointer; color: var(--atlas-violet); font-size: 13.5px; font-weight: 500; width: fit-content; }
+.atlas-settings-details p { margin-top: 8px; font-size: 13px; color: var(--atlas-muted); line-height: 1.5; }
+.atlas-web-option { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 34px; font-size: 13px; color: var(--atlas-muted); cursor: pointer; margin-top: 8px; }
+.atlas-books-list { max-height: 320px; overflow: auto; scrollbar-width: thin; margin-top: 8px; }
+.atlas-scope { display: grid; grid-template-columns: minmax(0, 1fr) 136px minmax(0, 210px); gap: 8px 12px; align-items: center; padding: 7px 6px; font-size: 13.5px; border-bottom: 1px solid var(--atlas-hairline); }
+.atlas-scope > span { overflow-wrap: anywhere; }
+.atlas-scope:hover { background: rgba(138, 193, 179, 0.06); }
+.atlas-scope :is(select, input[type="text"]) { font-size: 13px; padding: 6px 8px; }
+.atlas-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.map-shell .atlas-primary { background: #214c43; border: 1px solid rgba(163, 208, 196, 0.28); color: #fafdfc; font-weight: 600; font-size: 13.5px; padding: 8px 16px; }
+.map-shell .atlas-primary:hover:not(:disabled) { background: #285a50; }
+.map-shell .atlas-danger { color: #fca5a5; font-size: 13px; }
+.map-shell .atlas-danger:hover:not(:disabled) { background: rgba(220, 38, 38, 0.16); }
+
+.atlas-snapshot-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 12px 0; padding: 9px 13px; border-radius: 10px; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(251, 191, 36, 0.35); color: #fde68a; font-size: 13px; }
+.map-shell .atlas-snapshot-back { padding: 5px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: #fef3c7; background: rgba(245, 158, 11, 0.22); border: 1px solid rgba(251, 191, 36, 0.45); }
+
+.wiki-context-maps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 10px; }
+.wiki-context-label { font-size: 12px; font-weight: 600; color: var(--atlas-muted); margin-right: 2px; }
+.wiki-context-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; background: rgba(138, 193, 179, 0.12); border: 1px solid rgba(138, 193, 179, 0.3); }
+.wiki-context-hint { font-size: 12px; color: var(--atlas-muted); }
+.map-shell .wiki-context-tab { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--atlas-muted); background: rgba(20, 28, 26, 0.72); border: 1px solid var(--atlas-hairline); }
+.map-shell .wiki-context-tab:hover { color: var(--atlas-ink); border-color: rgba(138, 193, 179, 0.42); }
+.map-shell .wiki-context-tab[aria-pressed="true"] { color: #fff; background: rgba(47, 111, 97, 0.28); border-color: rgba(138, 193, 179, 0.62); }
+.map-shell .wiki-context-tab.is-isolated { border-style: dashed; }
+
+.series-spoiler-bar { margin: 6px 0 14px; padding: 12px 14px; border-radius: 12px; background: rgba(20, 28, 26, 0.88); border: 1px solid rgba(138, 193, 179, 0.26); display: flex; flex-direction: column; gap: 10px; }
+.series-spoiler-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.series-spoiler-head label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.series-spoiler-meta { font-size: 12px; color: #9fb4af; flex: 1 1 auto; }
+.series-spoiler-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.series-name-pill { font-size: 12px; font-weight: 600; color: #e4f0ed; padding: 3px 10px; border-radius: 999px; background: rgba(138, 193, 179, 0.14); border: 1px solid rgba(138, 193, 179, 0.28); white-space: nowrap; }
+.series-segments { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.map-shell .series-seg { padding: 4px 9px; min-width: 34px; font-size: 11.5px; font-weight: 600; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.03); color: #8fa49f; }
+.map-shell .series-seg[data-state="done"] { background: #285a50; border-color: rgba(138, 193, 179, 0.5); color: #fff; }
+.map-shell .series-seg[data-state="active"] { background: linear-gradient(to right, #285a50 var(--read, 100%), rgba(255, 255, 255, 0.03) var(--read, 100%)); border-color: #8ac1b3; color: #fff; }
+.series-slider-wrap { display: inline-flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 200px; }
+.series-slider-readout { font-size: 12px; font-weight: 500; color: #deede9; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.series-slider-wrap input[type="range"] { flex: 1; accent-color: #8ac1b3; height: 4px; }
+.map-shell .series-reset-btn { padding: 5px 10px; font-size: 12px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.12); color: #cededa; }
+
+.wiki-map-shell { background: var(--atlas-void); border: 1px solid var(--atlas-hairline); border-radius: 16px; overflow: hidden; margin-bottom: 18px; }
+.wiki-map-shell.is-full { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; margin: 0; border: 0; border-radius: 0; background: var(--atlas-panel); }
+.wiki-map-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 10px 14px; background: #0f1614; border-bottom: 1px solid var(--atlas-hairline); }
+.wiki-tools { display: flex; flex: 1 1 420px; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.wiki-search-field { position: relative; flex: 1 1 200px; min-width: 0; }
+.wiki-search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--atlas-muted); pointer-events: none; }
+.map-shell .wiki-search-field input { padding: 7px 11px 7px 32px; font-size: 13px; border-radius: 999px; }
+.map-shell .wiki-category-select { flex: 0 1 190px; width: auto; min-width: 150px; padding: 7px 11px; font-size: 13px; border-radius: 999px; }
+.wiki-zoom { display: inline-flex; align-items: center; background: var(--atlas-void); border: 1px solid var(--atlas-hairline-strong); border-radius: 999px; padding: 2px; gap: 1px; }
+.map-shell .wiki-zoom button { padding: 4px 9px; font-size: 14px; line-height: 1.2; min-width: 30px; border-radius: 999px; background: transparent; color: #c9dcd8; }
+.map-shell .wiki-zoom-fit { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 50px; color: var(--atlas-muted); }
+.wiki-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wiki-filters label { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; color: #bbceca; padding: 5px 11px; border-radius: 999px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--atlas-hairline); cursor: pointer; }
+.wiki-filters label:has(input:checked) { background: rgba(138, 193, 179, 0.12); border-color: rgba(138, 193, 179, 0.3); color: #e4f0ed; }
+
+.wiki-stage-frame { position: relative; background: radial-gradient(ellipse 76% 68% at 50% 48%, rgba(47, 111, 97, 0.065), rgba(56, 189, 248, 0.025) 48%, transparent 78%), var(--atlas-void); }
+.wiki-map-shell.is-full .wiki-stage-frame { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.wiki-map-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 9px 14px; min-height: 52px; background: rgba(15, 22, 20, 0.82); border-bottom: 1px solid var(--atlas-hairline); }
+.wiki-map-name { flex: 1 1 200px; font-size: 13px; color: #bbceca; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.map-shell .wiki-map-selection button { padding: 5px 12px; font-size: 12.5px; font-weight: 500; border-radius: 999px; }
+.map-shell .wiki-map-open { color: #fafdfc; background: rgba(47, 111, 97, 0.72); border-color: rgba(163, 208, 196, 0.35); }
+.wiki-pan { position: relative; overflow: hidden; height: clamp(490px, 66vh, 720px); user-select: none; }
+.wiki-map-shell.is-full .wiki-pan { flex: 1; min-height: 0; height: auto; max-height: none; }
+.wiki-pan.is-metro { height: auto; min-height: 380px; max-height: 680px; overflow: auto; user-select: auto; padding-bottom: 52px; }
+.wiki-pan.is-comparing { height: auto; max-height: min(70vh, 660px); overflow: auto; user-select: auto; }
+.wiki-net { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
+.wiki-net:focus-visible { box-shadow: inset 0 0 0 2px rgba(138, 193, 179, 0.6); }
+.wiki-view-switch { position: absolute; z-index: 2; top: 12px; left: 12px; display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(14, 21, 19, 0.86); border: 1px solid var(--atlas-hairline); }
+
+.wiki-canvas-hud { position: absolute; inset: auto 12px 12px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; z-index: 8; }
+.wiki-canvas-hud.is-metro { justify-content: flex-end; }
+.wiki-hud-keys, .wiki-hud-actions { display: inline-flex; align-items: center; gap: 10px; padding: 5px 11px; border-radius: 999px; background: rgba(14, 21, 19, 0.78); border: 1px solid var(--atlas-hairline); backdrop-filter: blur(8px); pointer-events: auto; }
+.wiki-hud-actions { padding: 3px 4px; gap: 4px; }
+.wiki-layout-switch { display: inline-flex; align-items: center; gap: 2px; padding-right: 4px; margin-right: 2px; border-right: 1px solid var(--atlas-hairline); }
+.map-shell .wiki-layout-btn { white-space: nowrap; padding: 4px 9px; border: 0; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--atlas-muted); background: transparent; }
+.map-shell .wiki-layout-btn[aria-pressed="true"] { color: #fff; background: rgba(47, 111, 97, 0.36); }
+.wiki-key-item { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--atlas-muted); }
+.wiki-key-book, .wiki-key-note, .wiki-key-theme, .wiki-key-wiki { display: inline-block; flex: none; }
+.wiki-key-book { width: 9px; height: 9px; border-radius: 50%; background: rgba(228, 238, 236, 0.9); box-shadow: 0 0 0 2px #0e1513, 0 0 0 3px rgba(228, 238, 236, 0.45); }
+.wiki-key-note { width: 6.5px; height: 6.5px; border-radius: 50%; background: rgba(228, 238, 236, 0.72); }
+.wiki-key-theme { width: 9px; height: 9px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0 2px #0e1513, 0 0 0 3px color-mix(in srgb, var(--dot) 50%, transparent); }
+.wiki-key-wiki { width: 7px; height: 7px; border-radius: 1.5px; transform: rotate(45deg); border: 1.5px solid rgba(228, 238, 236, 0.85); background: rgba(228, 238, 236, 0.16); }
+.map-shell .wiki-hud-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; background: transparent; color: var(--atlas-muted); }
+.map-shell .wiki-hud-btn.is-full { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 4px 10px; font-size: 11.5px; color: var(--atlas-ink); }
+
+.wiki-tie-card { user-select: text; position: absolute; z-index: 20; overflow-y: auto; padding: 14px 16px; border: 1px solid rgba(138, 193, 179, 0.35); border-radius: 14px; background: #101917; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+.wiki-tie-card h4 { margin: 0 34px 8px 0; font-size: 15px; color: #eeeae0; }
+.wiki-tie-why { margin: 0 0 10px; font-size: 13.5px; line-height: 1.55; color: #cededa; }
+.map-shell .wiki-tie-close { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; background: transparent; color: #cededa; font-size: 20px; line-height: 1; }
+.map-shell .wiki-tie-other { display: block; width: 100%; padding: 8px 6px; border-radius: 6px; background: transparent; font-size: 13px; text-align: left; }
+.wiki-tie-other small { display: block; margin-top: 2px; font-size: 11.5px; color: #8fa49f; }
+
+.wiki-map-footer { padding: 10px 14px 12px; background: #0e1513; border-top: 1px solid var(--atlas-hairline); display: grid; gap: 8px; }
+.wiki-map-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; color: var(--atlas-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.wiki-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.map-shell .wiki-legend-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; color: #bbceca; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--atlas-hairline); }
+.map-shell .wiki-legend-chip::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 8px color-mix(in srgb, var(--dot) 55%, transparent); flex: none; }
+.map-shell .wiki-legend-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--dot) 18%, #0e1513); border-color: color-mix(in srgb, var(--dot) 52%, transparent); color: #fff; }
+
+/* Metro / Story-Arc Swimlanes */
+.wiki-metro-board { position: relative; min-width: 100%; padding: 8px 0 18px; }
+.wiki-metro-head { position: sticky; top: 0; z-index: 6; display: flex; min-height: 66px; background: rgba(10, 17, 15, 0.94); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(153, 179, 173, 0.14); }
+.wiki-metro-corner { position: sticky; left: 0; z-index: 2; flex: none; width: var(--metro-head-w, 152px); padding: 12px 10px; display: flex; flex-direction: column; justify-content: center; gap: 2px; background: #0a110f; border-right: 1px solid rgba(153, 179, 173, 0.1); }
+.wiki-metro-corner strong { font-size: 12px; }
+.wiki-metro-corner span { font-size: 11px; color: var(--atlas-muted); }
+.wiki-metro-cols { position: relative; flex: none; height: 66px; }
+.wiki-metro-board.is-tight .wiki-metro-cols { height: 150px; }
+.map-shell .wiki-metro-col-head { position: absolute; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 6px 4px; background: transparent; }
+.wiki-metro-col-orb { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #0c1311; background: var(--dot, #a78bfa); }
+.wiki-metro-col-title { font-size: 11px; font-weight: 600; line-height: 1.18; text-align: center; color: #d9e6e3; max-width: calc(var(--metro-col-w, 100px) - 8px); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.is-tight .wiki-metro-col-title { writing-mode: vertical-rl; max-width: none; max-height: 100px; text-align: left; }
+.wiki-metro-body { position: relative; }
+.wiki-metro-guides { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1; }
+.wiki-metro-guide { position: absolute; top: 0; bottom: 0; border-left: 1px dashed rgba(153, 179, 173, 0.13); }
+.wiki-metro-lane { position: relative; z-index: 2; display: flex; align-items: stretch; border-bottom: 1px solid rgba(153, 179, 173, 0.07); transition: opacity 180ms var(--atlas-ease); }
+.wiki-metro-board.has-lane-focus .wiki-metro-lane { opacity: 0.22; }
+.wiki-metro-board.has-lane-focus .wiki-metro-lane.is-lane-active { opacity: 1; background: rgba(138, 193, 179, 0.045); }
+.map-shell .wiki-metro-lane-head { position: sticky; left: 0; z-index: 7; flex: none; width: var(--metro-head-w, 152px); padding: 12px 8px 12px 11px; border-right: 1px solid rgba(153, 179, 173, 0.1); border-radius: 0; background: #0d1412; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.wiki-metro-lane-head::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 0 3px 3px 0; background: var(--lane-color, #a78bfa); }
+.wiki-metro-lane-head strong { font-size: 12px; color: var(--lane-color, #e2e8f0); line-height: 1.25; }
+.wiki-metro-lane-head span { font-size: 10.5px; color: var(--atlas-muted); }
+.wiki-metro-track { position: relative; flex: none; }
+.wiki-metro-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.wiki-metro-line { fill: none; stroke: var(--lane-color, #a78bfa); stroke-width: 2.6; stroke-linecap: round; opacity: 0.82; }
+.wiki-metro-chevron { fill: none; stroke: var(--lane-color, #a78bfa); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; opacity: 0.92; }
+.map-shell .wiki-metro-stop { position: absolute; transform: translate(-50%, -50%); padding: 0; background: transparent; z-index: 3; display: inline-flex; align-items: center; justify-content: center; }
+.wiki-metro-stop::before { content: ''; position: absolute; inset: -6px; }
+.wiki-metro-dot { width: 12px; height: 12px; border-radius: 50%; background: #0d1513; border: 2.5px solid var(--lane-color, #a78bfa); }
+.wiki-metro-stop:hover .wiki-metro-dot, .wiki-metro-stop.is-selected .wiki-metro-dot { background: var(--lane-color, #a78bfa); transform: scale(1.25); }
+.wiki-metro-stop-label { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(var(--metro-col-w, 128px) - 6px); padding: 2px 4px; border-radius: 5px; font-size: 10.8px; line-height: 1.25; text-align: center; color: #deede9; background: rgba(10, 17, 15, 0.88); pointer-events: none; border: 1px solid transparent; }
+.wiki-metro-stop.is-above .wiki-metro-stop-label { bottom: calc(100% + 7px); }
+.wiki-metro-stop.is-below .wiki-metro-stop-label { top: calc(100% + 7px); }
+.is-tight .wiki-metro-stop-label { max-width: 170px; visibility: hidden; }
+.is-tight .wiki-metro-stop:is(:hover, :focus-visible) .wiki-metro-stop-label { visibility: visible; z-index: 8; }
+.wiki-metro-foot { padding: 10px 16px 2px; font-size: 11px; color: var(--atlas-muted); }
+.wiki-metro-empty { padding: 42px 24px; text-align: center; font-size: 13px; color: var(--atlas-muted); }
+
+/* Two-edition parallel comparison */
+.edition-board { position: relative; margin: 0 auto; }
+.edition-board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.edition-board path { fill: none; stroke: #8ac1b3; stroke-width: 1.4; stroke-opacity: 0.45; }
+.edition-board path.is-lit { stroke-width: 2.2; stroke-opacity: 0.95; }
+.map-shell .edition-node { position: absolute; transform: translateY(-50%); padding: 6px 10px; border-radius: 8px; background: rgba(25, 33, 31, 0.92); border: 1px solid var(--atlas-hairline); font-size: 12.5px; text-align: left; }
+.map-shell .edition-node.is-left { text-align: right; }
+.map-shell .edition-node.is-book { font-weight: 700; color: var(--atlas-violet); border-color: rgba(138, 193, 179, 0.4); }
+.map-shell .edition-node.is-lit { border-color: var(--atlas-violet); background: var(--atlas-surface-hi); color: #fff; }
+
+/* Detail card & cross-book flow */
+.atlas-detail { max-width: 78ch; margin: 16px 0 22px; padding: 18px 20px; border: 1px solid var(--atlas-hairline); border-radius: 14px; background: var(--atlas-surface); display: grid; gap: 12px; }
+.atlas-detail header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.atlas-detail h3 { font-size: 22px; color: var(--atlas-ink); }
+.atlas-card-meta { font-size: 12.5px; color: #9fb4af; }
+.atlas-detail p { font-size: 14.5px; line-height: 1.6; color: #dce7e4; }
+.atlas-detail details summary { cursor: pointer; color: var(--atlas-violet); font-size: 13px; width: fit-content; }
+.atlas-detail blockquote { margin: 8px 0 0; padding-left: 12px; border-left: 2px solid var(--atlas-violet); color: var(--atlas-muted); font-size: 13.5px; }
+.atlas-flow { display: flex; flex-direction: column; gap: 10px; padding-left: 16px; border-left: 1px solid rgba(138, 193, 179, 0.25); }
+.atlas-flow-step { position: relative; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.025); border: 1px solid rgba(255, 255, 255, 0.07); display: flex; flex-direction: column; gap: 5px; }
+.atlas-flow-step::before { content: ''; position: absolute; left: -21px; top: 15px; width: 9px; height: 9px; border-radius: 50%; background: #8ac1b3; box-shadow: 0 0 0 3px #0f1614; }
+.atlas-flow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.map-shell .atlas-flow-book { padding: 0; background: transparent; color: #eeeae0; font-size: 13.5px; font-weight: 600; }
+.atlas-flow-place { font-size: 11.5px; color: #8fa49f; }
+.atlas-relation { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(138, 193, 179, 0.14); color: #e4f0ed; border: 1px solid rgba(138, 193, 179, 0.28); }
+.atlas-wiki-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.atlas-wiki-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.map-shell .atlas-wiki-chips button, .map-shell .atlas-cross-map-btn { padding: 5px 11px; font-size: 12px; border-radius: 999px; background: rgba(138, 193, 179, 0.1); border: 1px solid rgba(138, 193, 179, 0.24); color: #deedea; text-decoration: none; }
+.map-shell .atlas-cross-map-btn { color: #e0f2fe; background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.34); }
+.atlas-note-item { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--atlas-hairline); }
+.atlas-note-item h5 { font-family: var(--serif); font-size: 16px; color: #deedea; margin-bottom: 4px; }
+
+/* Utility drawers, topic index, versions, vault, search, visual */
+.atlas-utility-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 0 12px; }
+.atlas-utility-bar details[open] { flex: 1 0 100%; order: 5; background: var(--atlas-surface); border: 1px solid var(--atlas-hairline); border-radius: 12px; padding: 12px 14px 14px; }
+.atlas-utility-bar summary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 12.5px; font-weight: 500; color: #c9dcd8; background: var(--atlas-surface); border: 1px solid var(--atlas-hairline); border-radius: 999px; list-style: none; cursor: pointer; }
+.atlas-utility-bar details[open] > summary { background: rgba(138, 193, 179, 0.14); border-color: rgba(138, 193, 179, 0.34); color: #e4f0ed; margin-bottom: 10px; }
+.atlas-vault { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-left: auto; padding: 4px 4px 4px 12px; border: 1px solid var(--atlas-hairline); border-radius: 999px; background: var(--atlas-surface); font-size: 12px; color: var(--atlas-muted); }
+.map-shell .atlas-vault-export { font-size: 12px; font-weight: 500; padding: 5px 11px; border-radius: 999px; color: #deedea; background: rgba(138, 193, 179, 0.14); border: 1px solid rgba(138, 193, 179, 0.24); text-decoration: none; }
+.atlas-versions-list { display: grid; gap: 8px; max-height: 460px; overflow-y: auto; }
+.atlas-version-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+.map-shell .atlas-version-row > button:first-child { flex: 1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; text-align: left; }
+.atlas-version-row > button[aria-pressed="true"] { border-color: rgba(138, 193, 179, 0.55); background: rgba(47, 111, 97, 0.18); }
+.atlas-version-row small { display: block; color: var(--atlas-muted); font-size: 12px; }
+.atlas-audit-list { display: grid; gap: 4px; max-height: 300px; overflow: auto; margin-top: 8px; }
+.map-shell .atlas-audit-list button { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; text-align: left; font-size: 13px; background: transparent; padding: 7px 10px; }
+.atlas-audit-list small { color: var(--atlas-muted); font-size: 12px; }
+.atlas-search-form { display: flex; gap: 8px; margin-top: 8px; }
+.atlas-hits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; margin-top: 12px; font-size: 13.5px; }
+.atlas-hits ol { margin-top: 8px; padding-left: 20px; }
+.atlas-hits li { margin-bottom: 10px; }
+.atlas-hits small { display: block; color: var(--atlas-muted); font-size: 12.5px; }
+
+.wiki-topic-index { margin: 12px 0 16px; padding: 14px 16px; border-radius: 12px; background: rgba(20, 28, 26, 0.86); border: 1px solid var(--atlas-hairline); }
+.wiki-topic-index h3 { font-size: 15px; margin-bottom: 10px; }
+.wiki-topic-group + .wiki-topic-group { margin-top: 12px; }
+.wiki-topic-group.is-general { padding-top: 12px; border-top: 1px solid var(--atlas-hairline); }
+.wiki-topic-group summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: #e4f0ed; }
+.wiki-topic-group summary small { margin-left: 8px; font-size: 11.5px; color: var(--atlas-muted); font-weight: 400; }
+.wiki-topic-items { margin-top: 8px; padding-left: 24px; columns: 280px; column-gap: 36px; font-size: 13.5px; line-height: 1.45; }
+.wiki-topic-group.is-general .wiki-topic-items { list-style: disc; font-size: 12.5px; color: #cededa; }
+.wiki-topic-items li { margin-bottom: 5px; break-inside: avoid; }
+.wiki-topic-link { color: #a3d0c4; text-underline-offset: 3px; }
+.wiki-topic-book { margin-left: 8px; font-size: 11.5px; color: var(--atlas-muted); }
+
+.wiki-visual-panel { margin-top: 14px; border-radius: 14px; background: #0e1513; border: 1px solid var(--atlas-hairline); overflow: hidden; }
+.wiki-visual-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 12px 14px; background: rgba(255, 255, 255, 0.02); }
+.wiki-visual-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wiki-visual-meta strong { font-size: 13.5px; }
+.wiki-visual-hint, .wiki-visual-status { font-size: 12px; color: var(--atlas-muted); }
+.wiki-visual-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wiki-visual-wrap { border-top: 1px solid var(--atlas-hairline); background: #0a0f0e; }
+.wiki-visual-caption { padding: 8px 14px; font-size: 12px; color: #cededa; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.wiki-visual-frame { display: block; width: 100%; height: clamp(420px, 60vh, 660px); border: 0; background: #0a0f0e; }
+
+@media (max-width: 740px) {
+    .atlas-scope { grid-template-columns: minmax(0, 1fr) 110px; }
+    .atlas-scope > span, .atlas-scope input[type="text"] { grid-column: 1 / -1; }
+    .atlas-vault { margin-left: 0; }
+}
+@media (max-width: 680px) {
+    .map-shell { margin: 10px; padding: 14px 12px; border-radius: 12px; }
+    .wiki-pan { height: clamp(360px, 54vh, 500px); }
+    .wiki-hud-keys, .wiki-hud-btn.is-full span, .wiki-context-hint { display: none; }
+    .wiki-canvas-hud { justify-content: flex-end; }
+    .map-shell :is(input:not([type="checkbox"], [type="range"]), select, textarea) { font-size: 16px; }
+    .wiki-map-selection .wiki-map-name { order: -1; flex-basis: 100%; white-space: normal; }
+    .wiki-category-select { flex: 1 1 140px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .map-shell button, .wiki-metro-lane { transition: none; }
+}
+}

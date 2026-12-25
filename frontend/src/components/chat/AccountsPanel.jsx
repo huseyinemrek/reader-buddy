@@ -1,6 +1,5 @@
-// Provider accounts connection view, standalone dialog, and imperative mount bridge for reader-core Chat.
+// The model accounts: connect one, choose between several, take one away.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { t } from '../../i18n/index.js';
 import { useLocale } from '../../hooks/useLocale.js';
 import {
@@ -262,32 +261,3 @@ export const AccountsPanel = forwardRef(function AccountsPanel(
         </section>
     );
 });
-
-/** Imperative bridge mount used by reader-core/chat.js. */
-export function mountAccountsPanel(container, { onStatus = () => {}, onChanged = () => {} } = {}) {
-    const root = createRoot(container);
-    let currentAccounts = [];
-    let handle = null;
-    const setHandle = value => {
-        handle = value;
-        if (handle) handle.render(currentAccounts);
-    };
-    root.render(
-        <AccountsPanel
-            ref={setHandle}
-            accounts={currentAccounts}
-            onStatus={onStatus}
-            onChanged={onChanged}
-        />
-    );
-    return {
-        element: container,
-        render(list = currentAccounts) {
-            currentAccounts = Array.isArray(list) ? list : [];
-            handle?.render(currentAccounts);
-        },
-        cancelLogin: () => handle?.cancelLogin() ?? Promise.resolve(),
-        isLoggingIn: () => Boolean(handle?.isLoggingIn()),
-        unmount: () => root.unmount()
-    };
-}

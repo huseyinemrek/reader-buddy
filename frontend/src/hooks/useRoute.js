@@ -1,7 +1,7 @@
 // History API router supporting /, /notes, /book/:id, /wiki, /calls, and /admin.
 import { useCallback, useEffect, useState } from 'react';
 
-export function parseRoute(pathname = location.pathname) {
+function parseRoute(pathname = location.pathname) {
     const book = /^\/book\/([^/]+)$/u.exec(pathname)?.[1];
     if (book) return { page: 'reader', bookId: decodeURIComponent(book), path: pathname };
     if (pathname === '/notes') return { page: 'notes', bookId: null, path: pathname };

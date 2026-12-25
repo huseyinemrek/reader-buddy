@@ -12,7 +12,7 @@ import { canResolveQmd } from './qmd-resolve.mjs';
 
 const WORKER = path.join(import.meta.dirname, 'qmd-worker.mjs');
 
-export function ftsTokens(query) {
+function ftsTokens(query) {
     const tokens = fold(query).split(/[^\p{L}\p{N}\p{M}]+/u).map(t => t.trim()).filter(t => t.length >= 2).slice(0, 12);
     return [...new Set(tokens)];
 }

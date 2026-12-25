@@ -1,6 +1,7 @@
 // The tables of the wikis and the characters: plain columns, so that the model of the chat can read and mend them with SQL.
 // `wikis.read_to` is the line up to which the book has been read, while it is not read to its end.
-// A page that runs through several volumes stands with the first of them: `covers` lists the volumes, and each source names its book.
+// An entry has one page for all volumes of a series. It stands with the first of them: `covers` lists the volumes, `body` is its inside
+// (HTML, see ai/wiki/pages.mjs), `look` what an illustrator has to know, and each source, numbered as in the body, names its book.
 // A place in a book is `section` (its page or chapter, counted from 0) and `char` within it, as in the notes.
 export const WIKI = `
 CREATE TABLE IF NOT EXISTS wikis (
@@ -20,12 +21,10 @@ CREATE TABLE IF NOT EXISTS wiki_ties (
   relation TEXT NOT NULL, section INTEGER NOT NULL, char INTEGER NOT NULL DEFAULT 0, UNIQUE (article, other, relation));
 CREATE TABLE IF NOT EXISTS wiki_remarks (id INTEGER PRIMARY KEY AUTOINCREMENT, wiki INTEGER NOT NULL REFERENCES wikis(id) ON DELETE CASCADE, text TEXT NOT NULL, answer TEXT, turn TEXT, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS wiki_pages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE, subject TEXT NOT NULL, title TEXT NOT NULL, type TEXT, topic TEXT, continues TEXT,
-  author TEXT, year TEXT, language TEXT NOT NULL, written INTEGER NOT NULL, covers TEXT, UNIQUE (book, subject));
-CREATE TABLE IF NOT EXISTS wiki_page_parts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, page INTEGER NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE, place INTEGER NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('quote', 'lead', 'card', 'section', 'link', 'picture')), heading TEXT, about TEXT, text TEXT NOT NULL, outside INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '[]');
-CREATE INDEX IF NOT EXISTS parts_of_page ON wiki_page_parts (page, place);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE, subject TEXT NOT NULL, title TEXT NOT NULL, type TEXT, topic TEXT,
+  author TEXT, year TEXT, language TEXT NOT NULL, written INTEGER NOT NULL, covers TEXT, look TEXT, body TEXT NOT NULL, UNIQUE (book, subject));
+CREATE TABLE IF NOT EXISTS wiki_page_ties (
+  page INTEGER NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE, place INTEGER NOT NULL, other TEXT NOT NULL, relation TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (page, place));
 CREATE TABLE IF NOT EXISTS wiki_page_sources (
   page INTEGER NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE, number INTEGER NOT NULL, book TEXT, quote TEXT NOT NULL, section INTEGER NOT NULL, char INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (page, number));
 CREATE TABLE IF NOT EXISTS wiki_pictures (

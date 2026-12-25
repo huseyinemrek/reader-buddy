@@ -63,7 +63,7 @@ test('edge-speech generates valid Sec-MS-GEC tokens, SSML parts and word maps', 
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, archive.read(name));
     }
-    const { generateSecMsGec, serviceRate, serviceVoice, speechParts, wordMapper } = await import(pathToFileURL(path.join(tmp, 'edge-speech.js')).href);
+    const { createEdgeSpeech, generateSecMsGec, serviceRate, serviceVoice, speechParts, wordMapper } = await import(pathToFileURL(path.join(tmp, 'edge-speech.js')).href);
 
     const tokenA = generateSecMsGec(1700000100);
     const tokenB = generateSecMsGec(1700000200);
@@ -86,6 +86,11 @@ test('edge-speech generates valid Sec-MS-GEC tokens, SSML parts and word maps', 
 
     const map = wordMapper('The lamp, the 3 shadows. End');
     assert.deepEqual(['The', 'the', 'shadows', 'End'].map(map), [0, 10, 16, 25]);
+
+    let opened = 0;
+    const direct = createEdgeSpeech({ connection: () => { opened += 1; return { url: 'ws://unused' }; }, retryMs: 5 });
+    await assert.rejects(async () => { for await (const _ of direct('\u0007 \n', 'en-US-AvaNeural', 1)) {} });
+    assert.equal(opened, 0, 'blank/control-only text fails before opening a WebSocket');
 });
 
 function silence(ms) {
@@ -186,7 +191,9 @@ test('extension extracts main article, highlights words, steps paragraphs and fo
         return { boxVisible: shadow.querySelector('.box').style.display, speedOpts };
     });
     assert.equal(toolbarState.boxVisible, 'block');
-    assert.equal(toolbarState.speedOpts.at(-1), '2', 'API voice hides speeds above 2x');
+    assert.equal(toolbarState.speedOpts[0], '0.5', 'speed starts at 0.5x');
+    assert.ok(toolbarState.speedOpts.includes('1.1') && toolbarState.speedOpts.includes('2.3'), 'speed uses 0.1x increments');
+    assert.equal(toolbarState.speedOpts.at(-1), '4', 'API voice allows playbackRate speeds up to 4x');
 
     // Step to next paragraph and verify highlight advances, then stop and verify clean DOM removal.
     await page.evaluate(() => document.querySelector('reader-speech').shadowRoot.querySelector('.next').click());

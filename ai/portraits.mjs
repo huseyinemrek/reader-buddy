@@ -12,7 +12,7 @@ function svgOf(answer) {
 
 export async function drawEntry({ wikis, book, subject, run }) {
     const page = wikis.page(book.id, subject), wiki = wikis.of(book.id), article = wikis.articles(wiki.id).find(({ title }) => title === page?.title);
-    const told = page?.parts.find(({ kind }) => kind === 'picture')?.text || (article ? wikis.facts(article.id).map(({ looks, text }) => looks || text).slice(0, 12).join('\n') : '');
+    const told = page?.look || (article ? wikis.facts(article.id).map(({ looks, text }) => looks || text).slice(0, 12).join('\n') : '');
     const image = svgOf(await run({ system: ARTIST, prompt: `Draw this for the encyclopedia of "${book.title}", as a rich, painterly illustration with light, depth and a background, viewBox 0 0 512 512:\n${page?.title || subject}\n${told}` }));
     wikis.putPicture({ book: book.id, subject, type: 'image/svg+xml', image: Buffer.from(image) });
 }

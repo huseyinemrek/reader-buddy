@@ -20,7 +20,7 @@ export const voiceName = name => name.split('-').slice(2).join('-').replace(/(?:
 
 const UNSPOKEN = 'math, .katex, pre, code, rt, rp, script, style, svg, [aria-hidden=true], .footnote-ref, sup a';
 /** The text of a paragraph as it is spoken, and for each of its letters the letter of the paragraph. */
-export function spokenOf(element) {
+function spokenOf(element) {
     if (element.closest('[data-unspoken], pre, table.code, figure:not(:has(figcaption, .said))')) return { text: '', map: [] };
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), map = [];
     let text = '', at = 0;
@@ -37,7 +37,7 @@ export function spokenOf(element) {
     }
     return { text, map };
 }
-const SIZES = [180, 320, 600], LONGEST = 1800;   // the first stretch is short, so that the voice begins soon
+const SIZES = [120, 180, 260], LONGEST = 1800;   // short initial stretch for quick start; later stretches stay small enough to stream smoothly in parallel
 /** Where to end a stretch of about `size` letters: after a sentence, else after a word. */
 function cut(text, size) {
     if (text.length <= size * 1.4) return text.length;

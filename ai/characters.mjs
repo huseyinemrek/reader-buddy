@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { subjectKey } from '../reader-core/wiki/names.js';
-import { openPage } from '../reader-core/wiki/volumes.js';
+import { partsOf } from '../reader-core/wiki/parts.js';
 
 const MOST = 80, LONGEST = 40000;
 
@@ -45,18 +45,19 @@ export class Characters {
     setVoice(id, voice) { this.store.db.prepare('UPDATE characters SET voice = ? WHERE id = ?').run(voice, id); }
     looks(person) { return [...new Set(person.facts.flatMap(({ looks, text }) => looks ? [looks, text] : []).concat(person.facts.slice(0, 6).map(({ text }) => text)))]; }
 
-    /** Who the character is, for the model that plays them. The long pages count as far as they have been read. */
+    /** Who the character is, for the model that plays them. Their page counts as far as it has been read, each piece with the last volume it draws on. */
     async part(book, key) {
         const person = await this.open(book, key);
         if (!person) return null;
-        const lines = [];
-        const volumes = await this.volumes(book), limits = new Map(volumes.map(({ book: { id }, limit }) => [id, limit])), texts = new Map(volumes.map(({ book: { id }, measured }) => [id, measured]));
-        for (const { book: volume } of volumes.reverse()) {
-            const saved = this.wikis.page(volume.id, key), page = openPage(saved && { ...saved, sources: saved.sources.map(source => ({ ...source, at: texts.get(source.book)?.share(source.section, source.char) ?? 1 })) }, limits, true);
+        const volumes = await this.volumes(book), inOrder = new Map(volumes.map((volume, i) => [volume.book.id, { ...volume, i }])), page = volumes.map(volume => this.wikis.page(volume.book.id, key)).find(Boolean);
+        const places = new Map(page?.sources.map(({ number, book: own, section, char }) => { const volume = inOrder.get(own); return [number, volume && volume.measured.share(section, char) <= volume.limit ? volume.i : Infinity]; }));
+        const told = !page ? [] : [...partsOf(page.body).map(({ kind, heading, text, sources }) => ({ text: heading ? `${heading}: ${text}` : text, sources, lead: kind === 'lead' })), ...page.ties.map(({ to, relation, sources }) => ({ text: `${to}: ${relation}`, sources }))]
+            .map(({ text, sources, lead }) => ({ text, at: lead && !sources.length ? 0 : sources.length ? Math.max(...sources.map(number => places.get(number) ?? Infinity)) : Infinity }));
+        const lines = volumes.map(({ book: volume }, i) => {
             const facts = person.facts.filter(fact => fact.volume.id === volume.id), manner = [...new Set(facts.flatMap(fact => fact.manner ? fact.manner.split('; ') : []))];
-            const told = page ? page.parts.filter(part => ['lead', 'card', 'section', 'link'].includes(part.kind)).map(({ heading, text }) => heading ? `${heading}: ${text}` : text) : facts.map(({ text }) => text);
-            if (told.length || manner.length) lines.push(`${volume.id === book.id ? 'NOW, in the open book' : 'EARLIER, in'} "${volume.title}":`, ...(manner.length ? [`Words of theirs: ${manner.slice(0, 24).map(words => `“${words}”`).join(' ')}`] : []), ...told);
-        }
+            const own = (page?.covers.includes(volume.id) ? told.filter(({ at }) => at === i) : facts).map(({ text }) => text);
+            return own.length || manner.length ? [`${volume.id === book.id ? 'NOW, in the open book' : 'EARLIER, in'} "${volume.title}":`, ...(manner.length ? [`Words of theirs: ${manner.slice(0, 24).map(words => `“${words}”`).join(' ')}`] : []), ...own] : [];
+        }).reverse().flat();
         return { person, system: `You are ${person.name}, a character of the book "${book.title}", and talk with its reader. Stay in the part throughout: their temper, their way of speaking, their knowledge. Speak in the language the reader writes in, in the first person, mostly two to six sentences, as in a real conversation, without lists or headings.
 
 What you know ends where the reader has read to. If they ask about what comes later, you do not know it, as anybody does not know their future; never hint at it. You know nothing of being in a book, a wiki or an app, and of the reader's other books.

@@ -12,7 +12,7 @@ function scrollsSideways(target, screen) {
 }
 
 /** `keys` runs what a key stands for (unless it answers false); `ctrl+` before its name when it is held. */
-export function listen(view, { signal, keys, isBusy = () => false }) {
+export function listen(view, { signal, keys, source, isBusy = () => false }) {
     const { screen } = view;
     let gesture = null, swipedAt = -1, turned = 0, wheeled = 0;
 
@@ -26,23 +26,26 @@ export function listen(view, { signal, keys, isBusy = () => false }) {
         const space = event.key === ' ' && !event.target.closest?.('button, a'), by = space ? (event.shiftKey ? -1 : 1) : STEPS[event.key];
         if (!by || !view.paged && !view.single && event.key.startsWith('Arrow')) return;
         event.preventDefault();
-        view.step(by);
+        if (event.key.startsWith('Arrow')) view.turn(by); else view.step(by);
     }, { signal });
 
-    screen.addEventListener('wheel', event => {
-        if (view.single && !event.ctrlKey && !event.metaKey) {
+    const wheel = event => {
+        if (event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+        if (view.single) {
             // The page scrolls; a push that begins where it ends turns to the next one.
-            const by = Math.sign(event.deltaY), fresh = event.timeStamp - wheeled > WHEEL_REST;
+            const by = Math.sign(event.deltaY), fresh = !wheeled || event.timeStamp - wheeled > WHEEL_REST;
             wheeled = event.timeStamp;
-            if (by && fresh && view.atEdge(by)) { event.preventDefault(); view.turnLeaf(by); }
+            if (by && fresh && view.atEdge(by, event.currentTarget)) { event.preventDefault(); view.turnLeaf(by); }
             return;
         }
-        if (!view.paged || event.ctrlKey || event.metaKey || scrollsSideways(event.target, screen)) return;
+        if (!view.paged || scrollsSideways(event.target, screen)) return;
         const by = Math.sign(Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX);
         if (!by) return;
         event.preventDefault();
         if (event.timeStamp - turned > WHEEL_REST) { turned = event.timeStamp; view.step(by); }   // one turn for one push of the wheel
-    }, { passive: false, signal });
+    };
+    screen.addEventListener('wheel', wheel, { passive: false, signal });
+    source?.addEventListener('wheel', wheel, { passive: false, signal });
 
     screen.addEventListener('pointerdown', event => {
         gesture = null;
@@ -70,7 +73,7 @@ export function listen(view, { signal, keys, isBusy = () => false }) {
             if (!selection.isCollapsed) selection.removeAllRanges();
             swipedAt = event.timeStamp;
         }
-        if (view.single) view.turnLeaf(dx < 0 ? 1 : -1); else view.step(dx < 0 ? 1 : -1);
+        view.turn(dx < 0 ? 1 : -1);
     }, { signal });
 
     // The click that ends a mouse swipe is not a click on the page.

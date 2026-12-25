@@ -38,8 +38,9 @@ export function toEpub({ document: { blocks: printed, ...rest }, images }, { id,
     const levels = [1, 2, 3, 4].map(level => document.contents.filter(entry => entry.level <= level).length);
     const depth = Math.max(1, levels.findIndex(count => count > 1) + 1);
     const starts = new Set(document.contents.filter(entry => entry.level <= depth).map(entry => entry.block));
-    const chapters = [];
+    const chapters = [], grids = new Map();
     for (const block of document.blocks) {
+        if (block.grid) grids.set(block.colGroup, block.grid);
         if (!chapters.length || starts.has(block.id)) chapters.push([]);
         chapters.at(-1).push(block);
     }
@@ -47,7 +48,7 @@ export function toEpub({ document: { blocks: printed, ...rest }, images }, { id,
     chapters.forEach((blocks, index) => { for (const block of blocks) { home.set(block.id, file(index)); if (!pageHome.has(block.page)) pageHome.set(block.page, `${file(index)}#${block.id}`); } });
     const picture = block => `images/${block.id}.${images.get(block.id).type}`;
     const files = chapters.map((blocks, index) => ({ name: `EPUB/${file(index)}`, data: xhtml(document.contents.find(entry => entry.block === blocks[0].id)?.title || title,
-        `<section class="document">${documentHtml(blocks, { usualSpace: document.measures.space, image: picture, link: page => pageHome.get(page) || '', pageWidth: page => document.pages[page - 1]?.width || 612 })}</section>`, language) }));
+        `<section class="document">${documentHtml(blocks, { usualSpace: document.measures.space, image: picture, link: page => pageHome.get(page) || '', pageWidth: page => document.pages[page - 1]?.width || 612, grids })}</section>`, language) }));
     const contents = (document.contents.length ? document.contents : [{ title, block: document.blocks[0]?.id }]).filter(entry => home.has(entry.block));
     const nav = `<nav epub:type="toc"><h1>${escape(contentsTitle)}</h1><ol>${contents.map(entry => `<li><a href="${home.get(entry.block)}#${entry.block}">${escape(entry.title)}</a></li>`).join('')}</ol></nav>
 <nav epub:type="page-list" hidden="hidden"><ol>${[...pageHome].map(([page, href]) => `<li><a href="${href}">${page}</a></li>`).join('')}</ol></nav>`;

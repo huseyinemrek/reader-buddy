@@ -18,6 +18,12 @@ function putAt(cards, card, over) {
     }
 }
 
+/** The card whose place the pointer is over: where it comes to rest, for one that is still sliding passes under a pointer that does not move. */
+function cardAt(grid, cards, { x, y }) {
+    const box = grid.getBoundingClientRect(), left = x - box.left + grid.offsetLeft, top = y - box.top + grid.offsetTop;
+    return cards.find(({ offsetLeft, offsetTop, offsetWidth, offsetHeight }) => left >= offsetLeft && left < offsetLeft + offsetWidth && top >= offsetTop && top < offsetTop + offsetHeight);
+}
+
 export function useSortable(gridRef, { onMove, enabled = true } = {}) {
     const onMoveRef = useRef(onMove);
     const enabledRef = useRef(enabled);
@@ -51,8 +57,8 @@ export function useSortable(gridRef, { onMove, enabled = true } = {}) {
         function aim() {
             const { card, ghost, start, at } = held;
             ghost.style.transform = `translate(${at.x - start.x}px, ${at.y - start.y}px) scale(1.04)`;
-            const over = document.elementFromPoint(at.x, at.y)?.closest('[data-id]');
-            if (over && over !== card && grid.contains(over)) putAt(cards(), card, over);
+            const all = cards(), over = cardAt(grid, all, at);
+            if (over && over !== card) putAt(all, card, over);
         }
 
         function follow() {

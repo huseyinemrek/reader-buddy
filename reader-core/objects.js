@@ -20,7 +20,7 @@ const imageOf = node => node.matches('img') ? node : node.querySelector('img');
 const sameParent = nodes => nodes.every(node => node.parentElement === nodes[0].parentElement);
 
 /** Wraps contiguous sibling nodes in a single scrollable shell without breaking source order. */
-export function wrapObject(elements, { height, kind = 'image' }) {
+function wrapObject(elements, { height, kind = 'image' }) {
     const nodes = Array.from(elements), first = nodes[0];
     if (!first?.parentElement || !Number.isFinite(height) || height <= 36 || !sameParent(nodes)) return null;
     const moving = [];
@@ -65,7 +65,7 @@ export function fitPagedObjects(root) {
     const height = parseFloat(style.height), width = parseFloat(style.columnWidth);
     if (!(height > 40 && width > 0)) return;
     unwrapObjects(root);
-    const sections = root.matches('.chapter, .epub-chapter') ? [root] : [...root.querySelectorAll('.chapter, .epub-chapter')];
+    const sections = root.matches('.chapter') ? [root] : [...root.querySelectorAll('.chapter')];
     for (const section of sections) {
         const s = view.getComputedStyle(section);
         if (section.dataset.readerLayoutType === 'pre-paginated' || s.writingMode !== 'horizontal-tb' || s.direction === 'rtl') continue;
@@ -73,8 +73,8 @@ export function fitPagedObjects(root) {
             if (table.parentElement.closest('table, .reader-object-shell')) continue;
             if (table.getBoundingClientRect().height > height - 2 || table.scrollWidth > width + 2) wrapObject([table], { height: height - 2, kind: 'table' });
         }
-        for (const equation of section.querySelectorAll('.formula, .pdf-equation, .katex-display, [data-display="true"]')) {
-            if (equation.parentElement.closest('.reader-object-shell, .formula, .pdf-equation')) continue;
+        for (const equation of section.querySelectorAll('.formula')) {
+            if (equation.parentElement.closest('.reader-object-shell, .formula')) continue;
             if (equation.getBoundingClientRect().height > height - 2 || equation.scrollWidth > width + 2) wrapObject([equation], { height: height - 2, kind: 'equation' });
         }
         for (const candidate of section.querySelectorAll('figure, [data-reader-image-block]')) {
@@ -165,25 +165,7 @@ function mountDialog({ shell, viewport, content, kind, onClose }) {
     return { dialog, header, closeButton, cleanup };
 }
 
-/** Opens a cloned table, image or equation inside the zoom/pan modal. */
-export function openObjectDialog(element, kind = 'image') {
-    const clone = element.cloneNode(true);
-    clone.removeAttribute('id');
-    for (const child of clone.querySelectorAll('[id]')) child.removeAttribute('id');
-    const content = h('div', { class: 'reader-object-content' }, clone);
-    const viewport = h('div', { class: 'reader-object-viewport', tabindex: '0', role: 'region', 'aria-label': t(labelsFor(kind).scroll) }, content);
-    const shell = h('div', { class: 'reader-object-shell reader-object-modal-shell' }, viewport);
-    let modal;
-    const close = () => { if (modal.dialog.open) modal.dialog.close(); };
-    modal = mountDialog({ shell, viewport, content, kind, onClose: close });
-    modal.dialog.addEventListener('close', () => { modal.cleanup(); modal.dialog.remove(); });
-    document.body.append(modal.dialog);
-    modal.dialog.showModal();
-    viewport.focus({ preventScroll: true });
-    return modal.dialog;
-}
-
-export function installObjectView(root, { signal } = {}) {
+function installObjectView(root, { signal } = {}) {
     if (installations.has(root)) return installations.get(root);
     let active = null;
     const openShell = shell => {

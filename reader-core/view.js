@@ -2,6 +2,7 @@
 // so it is the same place at every size, in both reading modes and on every device.
 import { settings } from './settings.js';
 import { fold, unfold } from './fold.js';
+import { fitPagedObjects, revealObjectTarget, unwrapObjects } from './objects.js';
 import { follows, letterAt, light, rangeOf } from './text.js';
 
 /** Enough of a quotation to know it by. */
@@ -45,12 +46,17 @@ export class BookView {
         if (this.single) this.layOutWays(0.8 * this.screen.clientHeight);
     }
     /** Whether the page on the screen ends here, in the direction of `by`. */
-    atEdge(by) { const { scrollTop, scrollHeight, clientHeight } = this.screen; return by > 0 ? scrollHeight - clientHeight - scrollTop < 2 : scrollTop < 2; }
-    turnLeaf(by) {
+    atEdge(by, screen = this.screen) {
+        const { scrollTop, scrollHeight, clientHeight } = screen;
+        return by > 0 ? Math.ceil(scrollTop) + clientHeight >= scrollHeight : Math.floor(scrollTop) <= 0;
+    }
+    /** A page command turns a whole PDF sheet even when the reader's type makes its text longer. */
+    turn(by) { if (this.single) this.turnLeaf(by, { top: true }); else this.step(by); }
+    turnLeaf(by, { top = false } = {}) {
         const next = by > 0 ? this.leaf?.nextElementSibling : this.leaf?.previousElementSibling;
         if (!next) return;
         this.showLeaf(next);
-        this.screen.scrollTop = by > 0 ? 0 : this.screen.scrollHeight;
+        this.screen.scrollTop = top || by > 0 ? 0 : this.screen.scrollHeight;
         this.screen.dispatchEvent(new Event('scroll'));
     }
     find(place) { return this.blocks[this.indexes.get(place?.block)]; }
@@ -96,6 +102,7 @@ export class BookView {
         }
         if (this.paged) this.screen.scrollLeft = Math.floor((this.screen.scrollLeft + rect.left - box.left + 2) / this.screen.clientWidth) * this.screen.clientWidth;
         else this.screen.scrollTop += rect.top - box.top - (middle ? box.height / 3 : 12);
+        revealObjectTarget(element);
         this.arrived = { at: this.at(), place: { index: this.indexes.get(place.block), block: place.block, char } };
         if (flash) { light('found', [rangeOf(element, char, char + (place.length || length))]); clearTimeout(this.flashing); this.flashing = setTimeout(light, 4000, 'found'); }
         return true;
@@ -121,7 +128,8 @@ export class BookView {
     layOut() {
         const { screen, text } = this;
         document.documentElement.dataset.mode = this.single ? 'single' : settings.mode;
-        if (!this.paged) { screen.scrollLeft = 0; this.layOutWays(0.8 * screen.clientHeight); return; }
+        if (this.single && !this.leaf) this.showLeaf(text.querySelector('.leaf'));   // a book that is opened for the first time begins with its first page
+        if (!this.paged) { unwrapObjects(text); screen.scrollLeft = 0; this.layOutWays(0.8 * screen.clientHeight); return; }
         // The page stands in the middle, its sides in the outer colour; the buttons that turn it need some room.
         const all = screen.clientWidth, band = Math.min(settings.width, all - (all > 700 ? 112 : 0)), edge = (all - band) / 2 + Math.min(settings.padding, 0.12 * all) + (all > 700 ? 0 : 6);
         text.style.setProperty('--column', `${all - 2 * edge}px`);
@@ -130,6 +138,7 @@ export class BookView {
         screen.scrollTop = 0;
         const { paddingTop, paddingBottom } = getComputedStyle(text);
         this.layOutWays(text.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom));
+        fitPagedObjects(text);
     }
     /**
      * Lines that run down are as long as the screen is high, and what does not fit beside each other goes on below: under it while
