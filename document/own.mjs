@@ -24,60 +24,77 @@ function outlineLook(objects, name, letters = []) {
     return leans.length > 2 ? { lean: median(leans), stroke: median(strokes) / large } : {};
 }
 
-/** A dedicated ligature face can give a single code for several printed letters. Read the same word
- * in the file's bookmarks. Only a unique expansion supported by the other letters identifies a glyph. */
+/** A font's name without the mark that only this file gives it. */
+export const fontName = title => title.replace(/^[A-Z]{6}\+/u, '');
+
+/** A font of ligatures gives one sign for several printed letters. The words of the book and of its bookmarks tell which: the letters that
+ * make a known word in the most places the sign stands in, among those as wide as the sign in the font beside it, to less than half a
+ * letter; then those that font prints least one by one. A sign that could be read in two ways stays as the file has it.
+ * shortcut: a few pages by themselves know too few words and may take a wrong one; a whole book does not. */
 export function readLigatures(pages, outline) {
-    const titles = outline.map(({ title }) => title), index = titles.join('\n').match(/\p{L}+/gu) || [];
-    const readings = new Map(), affected = [];
-    for (const { lines } of pages) for (const line of lines) {
-        if (!line.words.some(word => word.ligature)) continue;
-        const pieces = [];
-        let start = 0;
-        for (const word of line.words) {
-            const at = line.text.indexOf(word.text, start);
-            if (at < 0) break;
-            pieces.push(line.text.slice(start, at), word);
-            start = at + word.text.length;
-            if (!word.ligature) continue;
-            const before = line.text.slice(0, at), after = line.text.slice(start);
-            const prefix = /\p{L}*$/u.exec(before)[0], suffix = /^\p{L}*/u.exec(after)[0];
-            if (!prefix && !suffix) continue;
-            const key = word.font + word.text;
-            const matches = new Set(index.filter(text => text.startsWith(prefix) && text.endsWith(suffix) && text.length > prefix.length + word.text.length + suffix.length));
-            if (matches.size > 1) {
-                // An adjoining word can tell two otherwise identical matches apart.
-                const left = /\p{L}+\s+$/u.exec(before.slice(0, at - prefix.length))?.[0];
-                const right = /^\s+\p{L}+/u.exec(after.slice(suffix.length))?.[0];
-                for (const text of matches) if (!titles.some(title => left && title.includes(left + text) || right && title.includes(text + right))) matches.delete(text);
-            }
-            if (matches.size === 1) {
-                const [text] = matches, letters = text.slice(prefix.length, text.length - suffix.length);
-                readings.set(key, readings.has(key) && readings.get(key) !== letters ? null : letters);
+    const lines = pages.flatMap(({ lines }) => lines), known = new Set(), places = new Map(), signs = new Map(), printed = new Map(), widths = new Map();
+    const learn = text => { for (const word of text.match(/\p{L}+/gu) || []) known.add(word).add(word[0].toUpperCase() + word.slice(1)); };   // a sentence may begin with it
+    outline.forEach(({ title }) => learn(title));
+    for (const line of lines) {
+        let start = 0, rest = line.text;
+        for (const [i, word] of line.words.entries()) {
+            const at = line.text.indexOf(word.text, start), { title, widths: own } = word.face; start = at + word.text.length;
+            widths.set(title, new Map([...widths.get(title) || [], ...own]));
+            if (!word.ligature) { printed.set(title, `${printed.get(title) || ''} ${word.text}`); continue; }
+            const before = /\p{L}*$/u.exec(line.text.slice(0, at))[0], after = /^\p{L}*/u.exec(line.text.slice(start))[0];
+            rest = rest.replace(before + word.text + after, ' ');
+            for (const sign of word.text) {
+                const key = title + sign;
+                if (!signs.has(key)) signs.set(key, { sign, title, beside: new Set() });
+                for (const other of [line.words[i - 1], line.words[i + 1]]) if (other && !other.ligature) signs.get(key).beside.add(other.face.title);
+                if (word.text === sign && (before || after)) (places.get(sign) || places.set(sign, new Map()).get(sign)).set(`${before} ${after}`, [before, after]);
             }
         }
-        if (start === line.text.length) affected.push({ line, pieces });
+        learn(rest);
     }
-    for (const { line, pieces } of affected) {
-        for (const word of line.words) if (word.ligature) word.text = readings.get(word.font + word.text) || word.text;
-        line.text = pieces.map(part => part.text ?? part).join('');
+    const readings = new Map([...signs].map(([key, { sign, title, beside }]) => {
+        const width = widths.get(title).get(sign), letterWidths = new Map([...beside].flatMap(title => [...widths.get(title)])), plain = [...beside].map(title => printed.get(title)).join(' '), found = new Map();
+        const half = Math.min(...[...letterWidths].filter(([letter]) => /\p{L}/u.test(letter)).map(([, wide]) => wide)) / 2;
+        for (const [before, after] of places.get(sign)?.values() || []) for (const word of known) if (word.length > before.length + after.length && word.startsWith(before) && word.endsWith(after)) {
+            const letters = word.slice(before.length, word.length - after.length);
+            if (Math.abs([...letters].reduce((sum, letter) => sum + letterWidths.get(letter), 0) - width) < half) found.set(letters, { alone: plain.split(letters).length, fits: (found.get(letters)?.fits || 0) + 1 });
+        }
+        const [best, next] = [...found].sort(([, a], [, b]) => b.fits - a.fits || a.alone - b.alone);
+        return [key, best && (!next || best[1].fits > next[1].fits || best[1].alone < next[1].alone) ? best[0] : sign];
+    }));
+    for (const line of lines) if (line.words.some(({ ligature }) => ligature)) {
+        let text = '', start = 0;
+        for (const word of line.words) {
+            const at = line.text.indexOf(word.text, start); text += line.text.slice(start, at); start = at + word.text.length;
+            const read = word.ligature ? [...word.text].map(sign => readings.get(word.face.title + sign)).join('') : word.text;
+            // Its letters are set in the font beside it; a sign nobody could read only shows what it is in its own.
+            if (read !== word.text) word.face = [...line.words].filter(other => !other.ligature && other.italic === word.italic).sort((a, b) => Math.abs(a.box[0] - word.box[0]) - Math.abs(b.box[0] - word.box[0]))[0]?.face || word.face;
+            word.text = read; text += read;
+        }
+        line.text = text + line.text.slice(start);
     }
 }
 
-/** The lines of `page` in the order the file writes them, in pixels of `viewport`: { text, score, box, words }. */
-export async function ownLines(page, viewport) {
+/** The lines of `page` in the order the file writes them, in pixels of `viewport`: { text, score, box, words }. `book` gathers the fonts they are set in (fonts.mjs). */
+export async function ownLines(page, viewport, book = new Map()) {
     const content = await page.getTextContent(), { fnArray, argsArray } = await page.getOperatorList(), lines = [], fonts = new Map();
     // PDF.js leaves out the hyphens that only break a word at the line's end; the page paints them.
     let painted = '', seen = 0;
-    const used = new Map(), colours = [], broken = new Set(), squeeze = text => text.replace(/\s+/gu, '');
+    const used = new Map(), wide = new Map(), letters = new Map(), colours = [], broken = new Set(), squeeze = text => text.replace(/\s+/gu, '');
     let colour = '#000000', face = '';
     const kept = [];
-    fnArray.forEach((operator, i) => { if (operator === OPS.save) kept.push(colour); else if (operator === OPS.restore) colour = kept.pop() || colour; else if (operator === OPS.setFont) [face] = argsArray[i]; else if (operator === OPS.setFillRGBColor) [colour] = argsArray[i]; else if (operator === OPS.showText) for (const glyph of argsArray[i][0]) { if (/^\p{L}$/u.test(glyph?.unicode || '')) (used.get(face) || used.set(face, new Map()).get(face)).set(glyph.fontChar, glyph.unicode); if (glyph?.unicode === '\u00ad') broken.add(painted.length); else if (glyph?.unicode) { const letters = squeeze(plain(glyph.unicode)); if (letters && colours.at(-1)?.[1] !== colour) colours.push([painted.length, colour]); painted += letters; } } });
+    fnArray.forEach((operator, i) => { if (operator === OPS.save) kept.push(colour); else if (operator === OPS.restore) colour = kept.pop() || colour; else if (operator === OPS.setFont) [face] = argsArray[i]; else if (operator === OPS.setFillRGBColor) [colour] = argsArray[i]; else if (operator === OPS.showText) for (const glyph of argsArray[i][0]) { if (glyph?.unicode) (wide.get(face) || wide.set(face, new Map()).get(face)).set(plain(glyph.unicode), glyph.width); if (glyph?.unicode && [...plain(glyph.unicode)].length === 1) (letters.get(face) || letters.set(face, new Map()).get(face)).set(plain(glyph.unicode), glyph.fontChar); if (/^\p{L}$/u.test(glyph?.unicode || '')) (used.get(face) || used.set(face, new Map()).get(face)).set(glyph.fontChar, glyph.unicode); if (glyph?.unicode === '\u00ad') broken.add(painted.length); else if (glyph?.unicode) { const letters = squeeze(plain(glyph.unicode)); if (letters && colours.at(-1)?.[1] !== colour) colours.push([painted.length, colour]); painted += letters; } } });
     /** Where an item was painted tells its colour, and whether a hyphen follows it. */
     const paintOf = text => { const own = squeeze(plain(text)), at = painted.indexOf(own, seen); if (at < 0) return {}; seen = at + own.length; return { hyphen: broken.has(seen), colour: colours.findLast(([from]) => from <= at)?.[1] }; };
+    /** How a font looks, by its name and its outlines; the signs of a ligature font are not the letters the file calls them, so their outlines say nothing. */
     const fontOf = name => {
-        if (!fonts.has(name)) { const font = page.commonObjs.has(name) ? page.commonObjs.get(name) : null, title = font?.name || ''; fonts.set(name, { ...(/Lig(?:ature|(?=\p{Lu}|\b))/u.test(title) && { ligature: true }), mono: Boolean(font?.isMonospace || /mono|courier|consol|menlo|typewriter|CMTT/iu.test(title)), ...outlineLook(page.commonObjs, name, used.get(name)), bold: Boolean(font?.bold || font?.black || /bold|black|heavy|demi/iu.test(title)), italic: Boolean(font?.italic || /ital|obli/iu.test(title)) }); }
+        if (!fonts.has(name)) { const font = page.commonObjs.has(name) ? page.commonObjs.get(name) : null, title = font?.name || ''; fonts.set(name, { face: { title, widths: wide.get(name) || new Map() }, ...(/SmallCaps|SC$/u.test(title) && { caps: true }), mono: (/mono|courier|consol|menlo|typewriter|CMTT/iu.test(title)), ...(/Lig(?:ature|(?=\p{Lu}|\b))/u.test(title) ? { ligature: true } : outlineLook(page.commonObjs, name, used.get(name))), bold: Boolean(font?.bold || font?.black || /bold|black|heavy|demi/iu.test(title)), italic: Boolean(font?.italic || /ital|obli/iu.test(title)) }); }
         return fonts.get(name);
     };
+    for (const [name, own] of letters) {
+        const { face: { title }, italic, bold, mono } = fontOf(name), known = book.get(name) || book.set(name, { title: fontName(title), data: page.commonObjs.has(name) && page.commonObjs.get(name).data, letters: new Map(), italic, bold, mono }).get(name);
+        for (const [letter, char] of own) known.letters.set(letter, char);
+    }
     const down = Math.PI / 2, placeOn = (turn, x, y) => [x * Math.cos(turn) + y * Math.sin(turn), y * Math.cos(turn) - x * Math.sin(turn)];   // along and across the line
     let line = null, blank = false;
     for (const item of content.items) {
@@ -99,7 +116,7 @@ export async function ownLines(page, viewport) {
         piece.across = across;
     }
     const made = lines.map(({ turn, across, size, pieces }) => {
-        const words = [], rtl = pieces.filter(piece => piece.rtl).length > pieces.length / 3;
+        const words = [], worded = pieces.filter(({ text }) => /\p{L}/u.test(text)), rtl = worded.filter(piece => piece.rtl).length > worded.length / 3;   // a number has no direction
         // A line from right to left is read so, in whatever order it was painted.
         const ordered = rtl ? [...pieces].sort((a, b) => b.from - a.from) : pieces;
         let text = '';

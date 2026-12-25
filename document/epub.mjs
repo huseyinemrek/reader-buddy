@@ -3,6 +3,7 @@ import { joinPages } from './scan/build.mjs';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 import { documentHtml, escape } from './html.mjs';
+import { fontCss } from './fonts.mjs';
 
 const CSS = fs.readFileSync(new URL('./document.css', import.meta.url), 'utf8');
 
@@ -32,7 +33,7 @@ const xhtml = (title, body, language) => `<?xml version="1.0" encoding="UTF-8"?>
 <head><title>${escape(title)}</title><link rel="stylesheet" type="text/css" href="book.css"/></head>
 <body>${body}</body></html>`;
 
-export function toEpub({ document: { blocks: printed, ...rest }, images }, { id, title = rest.title || 'Kitap', author = '', language = 'und', contentsTitle = 'İçindekiler', modified = new Date() } = {}) {
+export function toEpub({ document: { blocks: printed, ...rest }, images, fonts = [] }, { id, title = rest.title || 'Kitap', author = '', language = 'und', contentsTitle = 'İçindekiler', modified = new Date() } = {}) {
     const document = { ...rest, blocks: joinPages(printed) };
     // A chapter starts where the contents say so at their first level that names more than one place.
     const levels = [1, 2, 3, 4].map(level => document.contents.filter(entry => entry.level <= level).length);
@@ -48,7 +49,7 @@ export function toEpub({ document: { blocks: printed, ...rest }, images }, { id,
     chapters.forEach((blocks, index) => { for (const block of blocks) { home.set(block.id, file(index)); if (!pageHome.has(block.page)) pageHome.set(block.page, `${file(index)}#${block.id}`); } });
     const picture = block => `images/${block.id}.${images.get(block.id).type}`;
     const files = chapters.map((blocks, index) => ({ name: `EPUB/${file(index)}`, data: xhtml(document.contents.find(entry => entry.block === blocks[0].id)?.title || title,
-        `<section class="document">${documentHtml(blocks, { usualSpace: document.measures.space, image: picture, link: page => pageHome.get(page) || '', pageWidth: page => document.pages[page - 1]?.width || 612, grids })}</section>`, language) }));
+        `<section class="document">${documentHtml(blocks, { usualSpace: document.measures.space, image: picture, link: page => pageHome.get(page) || '', grids })}</section>`, language) }));
     const contents = (document.contents.length ? document.contents : [{ title, block: document.blocks[0]?.id }]).filter(entry => home.has(entry.block));
     const nav = `<nav epub:type="toc"><h1>${escape(contentsTitle)}</h1><ol>${contents.map(entry => `<li><a href="${home.get(entry.block)}#${entry.block}">${escape(entry.title)}</a></li>`).join('')}</ol></nav>
 <nav epub:type="page-list" hidden="hidden"><ol>${[...pageHome].map(([page, href]) => `<li><a href="${href}">${page}</a></li>`).join('')}</ol></nav>`;
@@ -59,12 +60,14 @@ export function toEpub({ document: { blocks: printed, ...rest }, images }, { id,
 ${author ? `<dc:creator>${escape(author)}</dc:creator>` : ''}<meta property="dcterms:modified">${modified.toISOString().slice(0, 19)}Z</meta></metadata>
 <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="book.css" media-type="text/css"/>
 ${files.map(({ data }, index) => `<item id="c${index + 1}" href="${file(index)}" media-type="application/xhtml+xml"${data.includes('<math') ? ' properties="mathml"' : ''}/>`).join('\n')}
-${shown.map(block => `<item id="i-${block.id}" href="${picture(block)}" media-type="image/${images.get(block.id).type}"/>`).join('\n')}</manifest>
+${shown.map(block => `<item id="i-${block.id}" href="${picture(block)}" media-type="image/${images.get(block.id).type}"/>`).join('\n')}
+${fonts.map(({ file }) => `<item id="${file}" href="fonts/${file}" media-type="font/otf"/>`).join('\n')}</manifest>
 <spine>${chapters.map((_, index) => `<itemref idref="c${index + 1}"/>`).join('')}</spine></package>`;
     return zip([
         { name: 'mimetype', data: 'application/epub+zip', store: true },
         { name: 'META-INF/container.xml', data: '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>' },
-        { name: 'EPUB/package.opf', data: opf }, { name: 'EPUB/nav.xhtml', data: xhtml(contentsTitle, nav, language) }, { name: 'EPUB/book.css', data: `${CSS}\n.document { --indent: ${document.measures.indent}em; --paragraph: ${document.measures.space || 0}em; }\n.document .ink img { background: #fff; filter: none; }` }, ...files,
+        { name: 'EPUB/package.opf', data: opf }, { name: 'EPUB/nav.xhtml', data: xhtml(contentsTitle, nav, language) }, { name: 'EPUB/book.css', data: `${CSS}\n${fontCss(fonts, { at: 'fonts', scope: '.document', rest: 'serif' })}\n.document { --paragraph: ${document.measures.space || 0}em; }` }, ...files,
+        ...fonts.map(({ file, data }) => ({ name: `EPUB/fonts/${file}`, data })),
         ...shown.map(block => ({ name: `EPUB/${picture(block)}`, data: images.get(block.id).data, store: true }))
     ]);
 }

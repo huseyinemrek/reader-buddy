@@ -2,8 +2,10 @@
 // is, the recogniser what is written in it; here the two are only put together. What no region holds becomes a paragraph where it stands.
 import { typeSize } from '../geometry.mjs';
 import { centredLines } from '../flow.mjs';
+import { fontName } from '../own.mjs';
+import { binds, setText } from '../html.mjs';
 
-const PICTURE = new Set(['image', 'chart', 'seal', 'table', 'formula']), ASIDE = new Set(['header', 'footer', 'number']);   // tables and formulas are shown as they are printed
+const PICTURE = new Set(['image', 'chart', 'seal', 'table', 'formula']), ASIDE = new Set(['header', 'footer', 'number']);   // tables are shown as they are printed, and so are formulas nobody could read
 const LIES = { 1: 'lies-up', 2: 'over', 3: 'lies-down' };   // how a page is printed that is set upright by so many quarter turns to the right
 const SURE = 0.5, LEAN = 0.06, LEAN_LETTER = 0.09 /* a letter by itself shows its lean less surely than a word */, COLOURED = 70, EDGE = 5,   // (pixels) the model's box ends on a picture's outermost line
     HEAVY = 1.22,   // how much thicker than the book's text, for its size, a bold letter is drawn: an upright one of another face is up to 1.2
@@ -16,16 +18,18 @@ const size = ([x0, y0, x1, y1]) => (x1 - x0) * (y1 - y0);
 const median = values => { const sorted = [...values].sort((a, b) => a - b), half = sorted.length / 2; return sorted.length ? (sorted[Math.ceil(half) - 1] + sorted[Math.floor(half)]) / 2 : 0; };
 
 /** The side of the page a line stands nearer to; in the middle when both are about as far. */
+const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 const sideOf = ([x0, , x1], width) => Math.abs(x0 - (width - x1)) < 0.1 * width ? 'center' : x0 < width - x1 ? 'left' : 'right';
 /** Lines side by side are one row; lines that run down the page are read as the file has them. */
 function rowsOf(lines) {
     const rows = [];
     if (lines.filter(line => line.turned).length > lines.length / 2) return [...lines].sort((a, b) => b.box[2] - a.box[2]).map(line => ({ box: line.box, lines: [line], turned: true }));
     for (const line of [...lines].sort((a, b) => a.box[1] - b.box[1])) {
-        const row = rows.find(({ box }) => (box[2] <= line.box[0] || line.box[2] <= box[0]) && Math.min(box[3], line.box[3]) - Math.max(box[1], line.box[1]) > 0.5 * Math.min(box[3] - box[1], line.box[3] - line.box[1]));
+        const shared = (box, side) => (Math.min(box[side + 2], line.box[side + 2]) - Math.max(box[side], line.box[side])) / Math.min(box[side + 2] - box[side], line.box[side + 2] - line.box[side]);
+        const row = rows.find(({ box }) => shared(box, 0) < 0.5 && shared(box, 1) > 0.5);   // (the boxes of neighbours may touch)
         if (row) { row.lines.push(line); row.box = [Math.min(row.box[0], line.box[0]), Math.min(row.box[1], line.box[1]), Math.max(row.box[2], line.box[2]), Math.max(row.box[3], line.box[3])]; } else rows.push({ box: line.box, lines: [line] });
     }
-    for (const row of rows) row.lines.sort((a, b) => a.rtl && b.rtl ? b.box[0] - a.box[0] : a.box[0] - b.box[0]);
+    for (const row of rows) { const back = row.lines.some(line => line.rtl); row.lines.sort((a, b) => back ? b.box[0] - a.box[0] : a.box[0] - b.box[0]); }
     return rows;
 }
 /**
@@ -59,28 +63,62 @@ function wordsOf(line) {
     });
 }
 /** Text with its looks; `kept` keeps its lines as they are printed. A word of one or two letters leans as its picture says only when that is plain; its weight goes with its neighbours. */
-function inlinesOf(rows, usual, black, kept = false) {
+function inlinesOf(rows, { usual, black, broken }, kept = {}) {
     const words = rows.flatMap(row => row.lines.flatMap(wordsOf)), runs = [];
     const letters = ({ text }) => text.match(/\p{L}/gu)?.length || 0, heavy = words.map(word => letters(word) > 2 && word.weight > HEAVY * usual);
-    // A short word or a number is as heavy as the words around it.
-    words.forEach((word, i) => { heavy[i] ||= letters(word) < 3 && word.weight > HEAVY * usual && (i ? heavy[i - 1] : heavy.find((_, n) => letters(words[n]) > 2)) || false; });
+    // A title or a page's head is printed in one weight, and a title's larger letters are drawn thinner for their size; otherwise a short word or a number is as heavy as the words around it.
+    if (kept.title) heavy.fill(median(words.filter(word => letters(word) > 2).map(({ weight }) => weight)) > (kept.title === 'large' ? (1 + HEAVY) / 2 : HEAVY) * usual);
+    else words.forEach((word, i) => { heavy[i] ||= letters(word) < 3 && word.weight > HEAVY * usual && (i ? heavy[i - 1] : heavy.find((_, n) => letters(words[n]) > 2)) || false; });
     words.forEach((word, i) => {
-        const bold = word.bold ?? heavy[i], italic = word.italic || SLANTED.test(word.text) && word.lean >= (letters(word) > 1 ? LEAN : LEAN_LETTER);
+        const bold = word.bold ?? heavy[i], face = word.face?.title && fontName(word.face.title), italic = word.italic || SLANTED.test(word.text) && word.lean >= (letters(word) > 1 ? LEAN : LEAN_LETTER);
         const first = i > 0 && rows.some(row => row.lines[0].words[0]?.box === word.box);
-        if (first && kept) runs.push({ br: true, text: '\n' });
+        if (first && kept.lines) runs.push({ br: true, text: '\n' });
         // A word with its reading above it is one thing.
         if (word.under) { runs.findLast(run => run.ruby).text += word.text; return; }
+        if (word.latex) { if (word.spaced && runs.length) { if (runs.at(-1).br || runs.at(-1).latex) runs.push({ text: ' ' }); else runs.at(-1).text += ' '; } runs.push({ text: word.text, latex: word.latex }); return; }
         const last = runs.at(-1), hyphen = word.spaced && /[-\u00ad]$/u.test(last?.text || '') && first && /^\p{Ll}/u.test(word.text);
-        if (hyphen) last.text = last.text.slice(0, -1);
+        if (hyphen && !broken(last.text, word.text)) last.text = last.text.slice(0, -1);
         const colour = word.colour && letters(word) > 0 && far(word.colour, black) > COLOURED ? last?.colour && far(word.colour, last.colour) < COLOURED ? last.colour : word.colour : null;
         const text = `${word.spaced && runs.length && !hyphen && !last.br && !(DENSE.test(last.text.at(-1)) && DENSE.test(word.text[0])) ? ' ' : ''}${word.text}`;
-        if (last && !last.br && Boolean(last.italic) === italic && Boolean(last.bold) === bold && (last.colour || null) === colour && last.script === word.script && !last.ruby && !word.ruby) last.text += text; else runs.push({ text, ...(italic && { italic }), ...(bold && { bold }), ...(colour && { colour }), ...(word.script && { script: word.script }), ...(word.ruby && { ruby: word.ruby }) });
+        if (last && !last.br && !last.latex && Boolean(last.italic) === italic && Boolean(last.bold) === bold && (last.colour || null) === colour && last.script === word.script && Boolean(last.caps) === Boolean(word.caps) && Boolean(last.mono) === Boolean(word.mono && !kept.code) && last.face === (face || undefined) && !last.ruby && !word.ruby) last.text += text; else runs.push({ text, ...(italic && { italic }), ...(bold && { bold }), ...(colour && { colour }), ...(word.script && { script: word.script }), ...(word.caps && { caps: true }), ...(word.mono && !kept.code && { mono: true }), ...(face && { face }), ...(word.ruby && { ruby: word.ruby }) });
     });
     return runs.map(({ colour, ...run }) => ({ ...run, ...(colour && { colour: hex(colour) }) }));
 }
+const letters = text => text.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, ''), SIGNS = { '′': "'", '’': "'", '∗': '*', '⋆': '*', '−': '-', '∣': '|' }, signs = text => [...text.replace(/[\p{L}\p{N}\s\p{Cf}]/gu, '')].map(sign => SIGNS[sign] || sign);
+/** Whether a formula has the letters of the words, and no sign that nobody else saw there. */
+const sameLetters = (latex, words) => { const said = words.map(({ text }) => text).join(''), set = setText(latex) ?? '', seen = signs(said); return letters(set) === letters(said) && signs(set).every(sign => seen.includes(sign)); };
+/** Whether what the formula reader made of a region stands, and not the words read there: they say the same, or it is the surer reading. */
+const isRead = ({ label, latex, sure }, words) => label === 'formula' && latex && setText(latex) !== null && !words.some(word => word.latex) && (!words.length || sameLetters(latex, words) || sure > words.reduce((sum, { score }) => sum + score, 0) / words.length);
+/** A page whose lines have the formulas in them as LaTeX, in place of the words the recogniser made of them. */
+function withFormulas(page) {
+    const lines = [...page.lines], done = new Set(), regions = [];
+    for (const region of page.regions.filter(({ inline }) => inline).sort((a, b) => b.score - a.score)) {
+        const { box, latex } = region, at = lines.findIndex(line => !line.turned && !line.rtl && box[2] > line.box[0] && box[0] < line.box[2] && middle(box)[1] > line.box[1] && middle(box)[1] < line.box[3]), line = lines[at];
+        if (!line) continue;
+        done.add(region);
+        if (lines.filter(other => holds([other.box[0], box[1], other.box[2], box[3]], other.box) && other.box[0] < box[2] && other.box[2] > box[0]).length > 1) continue;   // over several lines nothing stands in a line
+        let touched = line.words.filter(word => holds(box, word.box));
+        // Its box may end within a word that it has read to the end.
+        const next = line.words[line.words.indexOf(touched.at(-1)) + 1];
+        if (touched.length && next && latex && sameLetters(latex, [...touched, next])) touched = [...touched, next];
+        // It stands within a longer word, or says nothing the words do not: then they stay as they were read.
+        if (!isRead(region, touched) || !binds(latex) || !touched.length && line.words.some(word => holds(word.box, box))) continue;
+        let from = 0;
+        const places = line.words.map(word => { const start = Math.max(from, line.text.indexOf(word.text, from)); from = start + word.text.length; return [start, from]; });
+        const first = touched.length ? line.words.indexOf(touched[0]) : line.words.filter(word => word.box[0] < box[0]).length, last = first + touched.length;
+        let [start, end] = touched.length ? [places[first][0], places[last - 1][1]] : Array(2).fill(places[first]?.[0] ?? line.text.length);
+        // The comma after it belongs to the sentence.
+        const ends = touched.length ? /[.,;:]*$/u.exec(line.text.slice(start, end))[0] : '', after = ends && !/[.,;:]\s*$/u.test(latex) ? [{ ...touched.at(-1), text: ends, height: 0, box: [box[2], box[1], box[2] + 1, box[3]] }] : [];
+        if (after.length) end -= ends.length;
+        const text = touched.length ? line.text.slice(start, end) : latex, gap = touched.length ? '' : ' ';
+        lines[at] = { ...line, text: `${line.text.slice(0, start)}${gap}${text}${gap}${line.text.slice(end)}`, words: [...line.words.slice(0, first), { text, latex, score: 1, box }, ...after, ...line.words.slice(last)] };
+    }
+    for (const region of page.regions) if (!done.has(region)) regions.push({ ...region, read: isRead(region, page.lines.filter(line => holds(region.box, line.box))) });
+    return { ...page, lines, regions };
+}
 /** Rows of cells: the lines say where columns begin, and every word stands in the column it is printed in. */
 function cellsOf(rows, inlines) {
-    const near = median(rows.map(({ box }) => box[3] - box[1])), rtl = rows.some(row => row.lines[0].rtl), side = rtl ? 2 : 0, starts = [];
+    const near = median(rows.map(({ box }) => box[3] - box[1])), rtl = rows.some(row => row.lines.some(line => line.rtl)), side = rtl ? 2 : 0, starts = [];
     const xs = rows.flatMap(row => row.lines.map(({ box }) => box[side])).sort((a, b) => rtl ? b - a : a - b);
     for (const x of xs) if (!starts.length || Math.abs(x - starts.at(-1)) > near) starts.push(x);
     return rows.map(row => {
@@ -93,30 +131,57 @@ function cellsOf(rows, inlines) {
         return cells.map(cell => cell.words.length ? inlines([{ lines: [cell] }]) : []);
     });
 }
-/** Program text: every word stands in the column it is printed in. */
-function codeOf(rows, box) {
+/** Program text: every word stands in the column it is printed in, in its own colour and weight. */
+function codeOf(rows, box, inlines) {
     const words = rows.flatMap(row => row.lines.flatMap(line => line.words)), long = words.filter(({ text }) => text.length > 3), letter = median((long.length ? long : words).map(({ text, box: own }) => (own[2] - own[0]) / text.length)) || 1;
     const pitch = median(rows.slice(1).map((row, i) => row.box[1] - rows[i].box[1])), left = Math.min(box[2], ...rows.map(row => row.box[0]));
-    return rows.map((row, i) => {
-        let line = '';
-        for (const { text, box: own } of row.lines) line = `${line.padEnd(Math.max(line.length + (line ? 1 : 0), Math.round((own[0] - left) / letter)))}${text}`;
-        return (i && row.box[1] - rows[i - 1].box[1] > 1.6 * pitch ? '\n' : '') + line;
-    }).join('\n');
+    const runs = [];
+    rows.forEach((row, i) => {
+        let before = i ? row.box[1] - rows[i - 1].box[1] > 1.6 * pitch ? '\n\n' : '\n' : '', length = 0;
+        for (const line of row.lines) {
+            const lead = Math.max(length ? 1 : 0, Math.round((line.box[0] - left) / letter) - length), styled = inlines([{ lines: [line] }]);
+            styled[0].text = before + ' '.repeat(lead) + styled[0].text; before = '';
+            length += lead + line.text.length;
+            runs.push(...styled);
+        }
+    });
+    return runs;
+}
+
+/** Parts that are printed side by side get the column they stand in, and go from one column to the next: all that is read from one part to the last that stands beside it. */
+function sideBySide(parts, rtl) {
+    const inside = (a, b) => middle(b)[1] > a[1] && middle(b)[1] < a[3], beside = (a, b) => (inside(a.box, b.box) || inside(b.box, a.box)) && (a.box[2] <= b.box[0] || b.box[2] <= a.box[0]), out = [];
+    for (let i = 0; i < parts.length;) {
+        let end = i;
+        for (let at = i; at <= end && !parts[i].column; at += 1) end = Math.max(end, parts.findLastIndex(part => !part.column && beside(parts[at], part)));
+        const group = parts.slice(i, end + 1), columns = [];
+        for (const part of [...group].sort((a, b) => a.box[0] - b.box[0])) if (columns.length && part.box[0] < columns.at(-1).to) { columns.at(-1).parts.add(part); columns.at(-1).to = Math.max(columns.at(-1).to, part.box[2]); } else columns.push({ parts: new Set([part]), to: part.box[2] });
+        if (columns.length < 2) { out.push(parts[i]); i += 1; continue; }
+        if (rtl) columns.reverse();
+        for (const [n, column] of columns.entries()) for (const part of group) if (column.parts.has(part)) out.push(Object.assign(part, { column: n + 1, colGroup: `s${i}` }));
+        i = end + 1;
+    }
+    return out;
 }
 
 /** `pages`: [{ page, width, height, lines, regions }]. Gives { blocks, doubts }. Everything that was read is in the blocks; `doubts` only lists
  * what the recogniser was not sure of. */
-export function buildScan(pages) {
+export function buildScan(found) {
+    const pages = found.map(withFormulas);
     const blocks = [], doubts = [], flowed = new Set(), sourceLines = new Map(), rows = new Map(pages.map(({ page, lines }) => [page, rowsOf(lines)]));
     const usual = median(pages.flatMap(({ lines }) => lines.flatMap(line => wordsOf(line).map(({ weight }) => weight).filter(Number.isFinite)))),
         body = median(pages.flatMap(({ lines, regions }) => lines.filter(line => regions.some(({ label, box }) => label === 'text' && holds(box, line.box))).flatMap(({ words }) => words.map(typeSize).filter(Boolean)))),
         colours = pages.flatMap(({ lines }) => lines.flatMap(({ words }) => words.map(({ colour }) => colour).filter(Boolean))), black = [0, 1, 2].map(i => median(colours.map(colour => colour[i])));   // the colour most of the text is printed in
+    // A hyphen at the end of a line stays where the book writes the word with it elsewhere, and never without.
+    const compounds = new Set(), plain = new Set(), book = { usual, black, broken: (start, end) => { const [a] = /[\p{L}-]*-$/u.exec(start) || [''], [b] = /^[\p{L}-]*/u.exec(end), word = (a + b).toLowerCase(); return Boolean(a) && compounds.has(word) && !plain.has((a.slice(0, -1) + b).toLowerCase()); } };
+    for (const { lines } of pages) for (const { text } of lines) for (const [word] of text.toLowerCase().matchAll(/\p{L}+(?:-\p{L}+)*/gu)) (word.includes('-') ? compounds : plain).add(word);
     const running = repeated(pages, rows, body);
-    // Where the book's text begins and ends.
-    const filled = pages.filter(({ lines }) => lines.length), edge = median(filled.map(({ lines }) => Math.min(...lines.map(({ box }) => box[0])))), right = median(filled.map(({ lines }) => Math.max(...lines.map(({ box }) => box[2]))));
+    // Where the book's text begins and ends, on its left and on its right pages.
+    const edges = [0, 1].map(side => { const own = pages.filter(({ page, lines }) => page % 2 === side && lines.length), end = (pick, at) => median(own.map(({ lines }) => pick(...lines.map(({ box }) => box[at])))); return [end(Math.min, 0), end(Math.max, 2)]; });
     for (const { page, width, height, turn, regions: found, lines } of pages) {
+        const [edge, right] = edges[page % 2];
         const slope = median(lines.map(line => line.turn || 0));   // how the sheet lay when it was copied
-        const regions = found.filter(region => !(region.label === 'formula' && found.some(other => other !== region && other.label === 'text' && holds(other.box, region.box))));   // a formula inside a paragraph is part of it
+        const regions = found.filter(region => !region.inline || lines.some(line => holds(region.box, line.box)) && !found.some(other => !other.inline && meet(other.box, region.box)));   // a formula within a line belongs to the part it touches; where no line is, it marks nothing
         const taken = new Set(), down = lines.filter(line => line.turned).length > lines.length / 2;
         for (const { text, score } of lines) if (score < SURE) doubts.push({ page, text, score });
         // A line belongs to the smallest region that holds it.
@@ -124,14 +189,26 @@ export function buildScan(pages) {
         const heads = rows.get(page).flatMap(row => row.lines.some(line => running.has(line)) ? [{ label: 'header', box: row.box, rows: [row] }] : []);
         for (const { rows: [{ lines: own }] } of heads) for (const line of own) taken.add(line);
         for (const line of lines.filter(one => !taken.has(one))) { const home = regions.find(region => region.lines?.includes(line)) || regions.filter(({ box, lines: named }) => !named && holds(box, line.box)).sort((a, b) => size(a.box) - size(b.box))[0]; if (home) { own.get(home).push(line); taken.add(line); } }
-        // Rows that no region holds stand together while they follow each other with cells side by side.
-        const loose = rowsOf(lines.filter(line => !taken.has(line))).reduce((groups, row) => { const last = groups.at(-1), before = last?.at(-1); if (before && row.lines.length > 1 && before.lines.length > 1 && row.box[1] - before.box[3] < row.box[3] - row.box[1]) last.push(row); else groups.push([row]); return groups; }, []);
-        const parts = [...regions, ...heads, ...loose.map(rows => ({ label: 'text', box: [Math.min(...rows.map(({ box }) => box[0])), rows[0].box[1], Math.max(...rows.map(({ box }) => box[2])), rows.at(-1).box[3]], rows }))];
-        // The model gives the regions in the order they are read; what it left out goes where it stands, and head and foot around it all.
-        const around = parts.filter(({ label }) => ASIDE.has(label)), inner = parts.filter(part => !around.includes(part) && regions.includes(part));
-        for (const part of parts.filter(part => !around.includes(part) && !regions.includes(part))) { const at = inner.findIndex(({ box }) => box[1] > part.box[1]); inner.splice(at < 0 ? inner.length : at, 0, part); }
+        // What stands right beside a part goes on its lines (the numbers of a listing).
+        for (const line of lines.filter(one => !taken.has(one) && !one.turned)) {
+            const [x0, y0, x1, y1] = line.box, high = y1 - y0, home = regions.find(region => !region.lines && Math.max(region.box[0] - x1, x0 - region.box[2]) < high && (y0 + y1) / 2 > region.box[1] && (y0 + y1) / 2 < region.box[3]);
+            if (home) { own.get(home).push(line); taken.add(line); }
+        }
+        const loose = rowsOf(lines.filter(line => !taken.has(line)));   // rows that no region holds
+        const parts = [...regions, ...heads, ...loose.map(row => ({ label: 'text', box: row.box, rows: [row] }))];
+        // The model gives the regions in the order they are read; what it left out or saw in the margin goes where it stands, and head and foot around it all.
+        const around = parts.filter(({ label }) => ASIDE.has(label)), placed = part => regions.includes(part) && part.label !== 'aside_text', inner = parts.filter(part => !around.includes(part) && placed(part));
+        for (const part of parts.filter(part => !around.includes(part) && !placed(part))) { const at = inner.findIndex(({ box }) => box[1] > part.box[1]); inner.splice(at < 0 ? inner.length : at, 0, part); }
         const isHead = ({ box }) => box[1] + box[3] < height;
-        parts.splice(0, parts.length, ...around.filter(isHead), ...inner, ...around.filter(part => !isHead(part)));
+        // The number of a formula that was read belongs to it.
+        const said = part => (part.rows || rowsOf(own.get(part))).flatMap(row => row.lines), flow = [];
+        for (const part of inner) {
+            const level = middle(part.box)[1], before = part.label === 'formula_number' && flow.findLast(other => other.read && level > other.box[1] && level < other.box[3]);
+            if (before) before.number = [before.number, ...said(part).map(({ text }) => text)].filter(Boolean).join(' ');
+            else flow.push(part);
+        }
+        parts.splice(0, parts.length, ...around.filter(isHead), ...down ? flow : sideBySide(flow, lines.filter(({ rtl }) => rtl).length > lines.length / 2), ...around.filter(part => !isHead(part)));
+        const apart = new Set(parts.filter(({ column, label }) => column || PICTURE.has(label)).flatMap(part => part.rows?.flatMap(row => row.lines) || own.get(part)));
         // Columns that run down the page are read from the right.
         if (down) { const first = part => Math.min(...(part.rows || rowsOf(own.get(part))).flatMap(row => row.lines.map(line => line.turned ? width - line.box[2] : line.box[1] < width / 5 ? -1 : width))); parts.sort((a, b) => first(a) - first(b)); }
         /** How far lines lie askew on the sheet, in degrees, and the room that takes. (A degree is the measure's own error.) */
@@ -140,51 +217,57 @@ export function buildScan(pages) {
             const { label, box } = region, written = region.rows || rowsOf(own.get(region)), [x0, y0, x1, y1] = box, way = LIES[turn] || down && written.length && written.every(row => row.turned) && 'down', block = { id: `b${blocks.length + 1}`, page, box: { x0, y0, x1, y1 }, ...(way && { way }) }, before = blocks.findLast(({ type }) => type !== 'aside');
             if (ASIDE.has(label)) {
                 // Each stands at the side of the page it is printed on.
-                for (const line of written.flatMap(row => row.lines)) blocks.push({ ...block, id: `b${blocks.length + 1}`, type: 'aside', ...tiltOf([line]), align: sideOf(line.box, width), inlines: inlinesOf([{ lines: [line] }], usual, black) });
+                for (const line of written.flatMap(row => row.lines)) blocks.push({ ...block, id: `b${blocks.length + 1}`, type: 'aside', size: Math.round(100 * sizeOf([rows.get(page).find(row => row.lines.includes(line))]) / body) / 100 || 1, ...tiltOf([line]), align: sideOf(line.box, width), inlines: inlinesOf([{ lines: [line] }], book, { title: true }) });
                 continue;
             }   // written, but no part of what is read on
             if (region.column) { block.column = region.column; block.colGroup = `${page}:${region.colGroup}`; }
-            if (PICTURE.has(label)) {
+            if (region.read) { blocks.push({ ...block, type: 'formula', latex: region.latex, ...(region.number && { label: region.number }), text: written.flatMap(row => row.lines.map(({ text }) => text)).join(' ') }); continue; }
+            if (!written.length && lines.some(line => holds(box, line.box))) continue;   // its words stand elsewhere
+            if (PICTURE.has(label) || !written.length) {   // a part nothing was read of is shown as it is printed
                 // It reaches as far as the words that are printed in it.
                 const inner = [box, ...written.map(row => row.box)], most = (reach, at) => reach(...inner.map(one => one[at]));
-                blocks.push({ ...block, box: { x0: Math.max(0, most(Math.min, 0) - EDGE), y0: Math.max(0, most(Math.min, 1) - EDGE), x1: most(Math.max, 2) + EDGE, y1: most(Math.max, 3) + EDGE, side: sideOf(box, width) }, type: 'figure', ...(label === 'formula' && { kind: 'formula-picture' }), text: written.flatMap(row => row.lines.map(({ text }) => text)) });
+                blocks.push({ ...block, box: { x0: Math.max(0, most(Math.min, 0) - EDGE), y0: Math.max(0, most(Math.min, 1) - EDGE), x1: most(Math.max, 2) + EDGE, y1: most(Math.max, 3) + EDGE }, type: 'figure', ...(label === 'formula' && { kind: 'formula-picture' }), text: written.flatMap(row => row.lines.map(({ text }) => text)) });
                 continue;
             }
-            if (!written.length) continue;
             if (label === 'grid') {   // the drawn lines say which cell a word is in
                 const at = (steps, value) => Math.max(0, Math.min(steps.length - 2, steps.findLastIndex(step => step <= value))), cells = region.ys.slice(1).map(() => region.xs.slice(1).map(() => []));
                 for (const line of written.flatMap(row => row.lines)) for (const [column, words] of Map.groupBy(wordsOf(line), word => at(region.xs, middle(word.box)[0]))) cells[at(region.ys, middle(line.box)[1])][column].push({ text: words.map(word => word.text).join(' '), words });
-                if (written.some(row => row.lines[0].rtl)) for (const row of cells) row.reverse();
-                blocks.push({ ...block, type: 'table', rows: cells.filter(row => row.some(cell => cell.length)).map(row => row.map(cell => cell.length ? inlinesOf(cell.map(line => ({ lines: [line] })), usual, black) : [])) }); continue;
+                if (written.some(row => row.lines.some(line => line.rtl))) for (const row of cells) row.reverse();
+                blocks.push({ ...block, type: 'table', rows: cells.filter(row => row.some(cell => cell.length)).map(row => row.map(cell => cell.length ? inlinesOf(cell.map(line => ({ lines: [line] })), book) : [])), size: Math.round(100 * sizeOf(written) / body) / 100 || 1 }); continue;
             }
-            if (label === 'lying' || label === 'aside_text' && written[0].turned && !down) { blocks.push({ ...block, type: 'paragraph', align: x0 + x1 < width ? 'left' : 'right', lying: region.turn < 0 ? 'up' : 'down', inlines: inlinesOf(written, usual, black) }); continue; }
+            if (label === 'lying' || label === 'aside_text' && written[0].turned && !down) { blocks.push({ ...block, type: 'paragraph', align: x0 + x1 < width ? 'left' : 'right', lying: region.turn < 0 ? 'up' : 'down', inlines: inlinesOf(written, book) }); continue; }
             // (A little more or less is the measure's own error.)
             const measured = body ? Math.round(100 * sizeOf(written) / body) / 100 : 1;
             Object.assign(block, tiltOf(written.flatMap(row => row.lines)));
             if (/title/u.test(label) || Math.abs(measured - 1) > 0.1) block.size = measured;
-            if (written.some(row => row.lines[0].rtl)) block.rtl = true;
-            if (label === 'text' && written.length > 1 && !written[0].turned && written.every(row => row.lines.length > 1)) { blocks.push({ ...block, type: 'table', plain: true, rows: cellsOf(written, rows => inlinesOf(rows, usual, black)) }); continue; }
-            // Printed around the middle of the page or of its text, where no other line begins (two lines of a title may be as long).
-            const em = sizeOf(written), side = written.some(row => row.lines[0].rtl) ? 2 : 0, held = new Set(written.flatMap(row => row.lines));
-            const shares = row => lines.some(line => !row.lines.includes(line) && (written.length > 2 || !held.has(line)) && Math.abs(line.box[side] - row.box[side]) < 0.3 * em);
-            const centred = written.filter(shares).length <= written.length / 3 && [width / 2, (edge + right) / 2].some(centre => written.every(({ box: [from, , to] }) => Math.abs((from + to) / 2 - centre) < 0.4 * em));
-            if (region.align) block.align = region.align;
-            else if (!region.column && centred && way !== 'down') block.align = 'center';
-            const inlines = label === 'algorithm' ? null : inlinesOf(written, usual, black, block.align === 'center' || Boolean(block.tilt)), text = inlines?.map(run => run.text).join('') || '';
+            if (written.filter(row => row.lines.some(line => line.rtl)).length > written.length / 2) block.rtl = true;
+            if (label === 'text' && written.length > 1 && !written[0].turned && written.every(row => row.lines.length > 1)) { blocks.push({ ...block, type: 'table', plain: true, rows: cellsOf(written, rows => inlinesOf(rows, book)) }); continue; }
+            // Printed around the middle of the page or of its text, further in than the text begins and where no other line of its size does, but one around the same middle (two lines of a title may be as long).
+            const em = sizeOf(written), side = block.rtl ? 2 : 0, held = new Set(written.flatMap(row => row.lines));
+            const shares = row => lines.some(line => !row.lines.includes(line) && !apart.has(line) && (held.has(line) ? written.length > 2 : Math.abs(line.box[0] + line.box[2] - row.box[0] - row.box[2]) > 0.3 * em) && Math.abs(line.box[side] - row.box[side]) < 0.3 * em && Math.abs(sizeOf([{ lines: [line] }]) - em) < 0.1 * em);
+            const centred = written.filter(shares).length <= written.length / 3 && [width / 2, (edge + right) / 2].some(centre => {
+                // The room it leaves on either side of that middle. Where only one side has any, the line is indented, not centred.
+                const inside = Math.max(...written.map(({ box: [from, , to] }) => Math.min(from - edge, 2 * centre - edge - to)));
+                return inside > em && written.every(({ box: [from, , to] }) => Math.abs((from + to) / 2 - centre) < Math.min(em, inside / 2));
+            });
+            if (centred && way !== 'down') block.align = 'center';
+            const inlines = label === 'algorithm' ? null : inlinesOf(written, book, { lines: block.align === 'center' || Boolean(block.tilt), title: /title/u.test(label) && label !== 'figure_title' && 'large' }), text = inlines?.map(run => run.text).join('') || '';
+            // Its first line begins further in than the next, or further out, as it is printed.
+            const starts = written.slice(0, 2).map(({ box: [from, top, to] }) => way === 'down' ? top : block.rtl ? -to : from), indent = starts.length > 1 ? (starts[0] - starts[1]) / body : 0;
+            if (Math.abs(indent) > 0.5 && !block.align && !block.tilt) block.indent = Math.round(10 * indent) / 10;
             const add = made => { blocks.push(made); sourceLines.set(made, written.flatMap(row => row.lines)); return made; };
             if (label === 'content') for (const row of written) {
-                const said = inlinesOf([row], usual, black), last = said.at(-1), [, dots = '', number = ''] = /([\s.·…]{4,})(\S{1,6})$/u.exec(last.text) || [];
+                const said = inlinesOf([row], book), last = said.at(-1), [, dots = '', number = ''] = /([\s.·…]{4,})(\S{1,6})$/u.exec(last.text) || [];
                 if (number) last.text = last.text.slice(0, -(dots + number).length);
                 blocks.push({ ...block, id: `b${blocks.length + 1}`, ...(number ? { type: 'entry', number, inset: [Math.max(0, Math.round((row.box[0] - x0) / body * 10) / 10), 0] } : { type: 'paragraph' }), inlines: said });
             }
-            else if (label === 'algorithm') blocks.push({ ...block, type: 'code', text: codeOf(written, box) });
-            else if (label === 'figure_title' && before?.type === 'figure' && before.page === page && !before.caption) before.caption = inlines;
+            else if (label === 'algorithm') blocks.push({ ...block, align: undefined, type: 'code', inlines: codeOf(written, box, rows => inlinesOf(rows, book, { code: true })) });
             else if (label === 'doc_title' || label === 'paragraph_title') add({ ...block, type: 'heading', level: label === 'doc_title' ? 1 : 3, inlines });
             else if (BULLET.test(text)) { inlines[0].text = inlines[0].text.replace(BULLET, ''); blocks.push({ ...block, type: 'item', marker: '•', depth: 0, inlines: inlines.filter(run => run.text.trim()) }); }
             // A paragraph that broke off at the end of a page goes on; its words stay on the page they are printed on.
             else if (before?.type === 'paragraph' && !before.lying && before.page === page - 1 && /[\p{Ll},\-\u00ad]$/u.test(before.inlines.at(-1).text) && /^\p{Ll}/u.test(text)) {
                 before.inlines.at(-1).text = before.inlines.at(-1).text.replace(/\u00ad$/u, '-');
-                const made = add({ ...block, type: 'paragraph', goesOn: true, inlines });
+                const made = add({ ...block, indent: 0, type: 'paragraph', goesOn: true, inlines });
                 if (written.length > 1) flowed.add(made);
             }
             else {
@@ -195,13 +278,13 @@ export function buildScan(pages) {
     }
     // Every block stands as far in as it is printed: from the left edge of its page's text, or of its column where blocks stand side by side.
     for (const own of Map.groupBy(blocks.filter(({ type }) => type !== 'aside'), ({ page }) => page).values()) for (const block of own) {
-        const { x0, y0, y1 } = block.box;
+        const { page, box: { x0, y0, x1 } } = block;
         const column = block.colGroup
             ? own.filter(other => other.colGroup === block.colGroup && other.column === block.column && other.align !== 'center')
-            : own.filter(({ box, align }) => align !== 'center' && box.x1 > x0 && box.x0 < block.box.x1 && !own.some(other => other.box.x1 <= x0 && other.box.y0 < y1 && other.box.y1 > y0 && box.x0 < other.box.x1));
-        const inset = (block.way === 'down' ? y0 - Math.min(...own.filter(({ way }) => way === 'down').map(({ box }) => box.y0)) : x0 - Math.min(x0, ...column.map(({ box }) => box.x0))) / body;
-        block.wide = Math.round(10 * (block.box.x1 - x0) / body) / 10;
-        if (inset > 0.5 && !block.align && !block.rtl && !(block.type === 'figure' && block.box.side !== 'left') && !(block.type === 'table' && !block.plain)) block.left = Math.round(10 * inset) / 10;
+            : own.filter(({ align }) => align !== 'center');
+        const inset = (block.way === 'down' ? y0 - Math.min(...own.filter(({ way }) => way === 'down').map(({ box }) => box.y0)) : block.rtl ? Math.max(x1, ...column.map(({ box }) => box.x1)) - x1 : x0 - Math.min(x0, ...column.map(({ box }) => box.x0))) / body;
+        block.within = [edges[page % 2][0], edges[page % 2][1] - edges[page % 2][0]];
+        if (inset > 0.5 && !block.align && block.type !== 'figure' && !(block.type === 'table' && !block.plain)) { block.left = Math.round(10 * inset) / 10; block.leftPct = Math.round(1000 * inset * body / block.within[1]) / 10; }
     }
     // The empty paper above a block: what is usual in this book is the reader's own setting, what is more stays as it is printed.
     const inner = blocks.filter(({ type }) => type !== 'aside'), sheets = [...Map.groupBy(inner, ({ page }) => page).values()], tops = sheets.map(own => Math.min(...own.map(({ box }) => box.y0))), head = median(tops), gaps = new Map();
@@ -228,6 +311,7 @@ export function buildScan(pages) {
         }
     };
     for (const sheet of sheets) {
+        const [edge, right] = edges[sheet[0].page % 2];
         for (const [, group] of Map.groupBy(sheet.filter(block => block.colGroup), block => block.colGroup)) {
             const columns = Map.groupBy(group, block => block.column);
             if (columns.size < 2) {
@@ -245,12 +329,13 @@ export function buildScan(pages) {
                 return next ? [width, rtl ? left - next.right : next.left - right] : [width];
             });
             const align = bounds.map(col => body && col.top - top > 0.7 * body && bottom - col.bottom < col.top - top ? 'end' : 'start');
-            group[0].grid = { tracks, rtl, ...(align.includes('end') && { align }) };
+            const share = value => Math.max(0, Math.round(1000 * value / (right - edge)) / 10);
+            group[0].grid = { tracks, rtl, inset: [share(Math.min(...bounds.map(({ left }) => left)) - edge), share(right - Math.max(...bounds.map(({ right }) => right)))], ...(align.includes('end') && { align }) };
             bounds.forEach(({ rows, left, right }, ci) => {
                 const singleLines = rows.every(block => sourceLines.get(block)?.length === 1), span = right - left;
                 let above = top;
                 rows.forEach((block, ri) => {
-                    if (block.type === 'figure' && span > 0) block.box.side = sideOf([block.box.x0 - left, 0, block.box.x1 - left], span);
+                    if (span > 0) block.within = [left, span];
                     if (block.type !== 'figure' && !(block.type === 'table' && !block.plain)) {
                         const shift = rtl ? right - block.box.x1 : block.box.x0 - left;
                         const inset = body ? shift / body : 0;
@@ -286,6 +371,15 @@ export function buildScan(pages) {
                 } else above = undefined;
             }
         }
+    }
+    // Pictures and tables take the place and the width they are printed in, as shares of the text around them.
+    for (const block of blocks) {
+        const { within, box: { x0, x1 }, type, way } = block;
+        if ((type === 'figure' || type === 'table' && !block.plain) && within) {
+            const [from, to] = [x0, x1].map(x => Math.min(100, Math.max(0, Math.round(1000 * (x - within[0]) / within[1]) / 10)));
+            block.share = [way ? 0 : from, Math.round(10 * (to - from)) / 10];
+        }
+        delete block.within;
     }
     return { blocks, doubts };
 }

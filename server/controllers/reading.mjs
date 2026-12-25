@@ -27,8 +27,9 @@ export function createReadingController() {
         },
         getPicture: async req => {
             const { id, picture } = req.params;
-            const book = req.library.find(id), target = book.format === 'pdf' && /^b\d+$/u.test(picture) && await req.library.pdfOf(book);
-            const name = target && (['png', 'jpeg'].map(type => `${picture}.${type}`).find(file => fs.existsSync(path.join(target, file))) || await req.library.converter.picture({ file: req.library.fileOf(book, { text: true }), folder: target, id: picture }));
+            const book = req.library.find(id), target = book.format === 'pdf' && /^(?:b\d+|f\d+\.otf)$/u.test(picture) && await req.library.pdfOf(book);
+            if (target && picture.startsWith('f')) { if (!fs.existsSync(path.join(target, picture))) throw new Refusal(404, 'server.noFile'); return { file: path.join(target, picture) }; }   // a font of the book
+            const name = target && (fs.existsSync(path.join(target, `${picture}.jpeg`)) ? `${picture}.jpeg` : await req.library.converter.picture({ file: req.library.fileOf(book, { text: true }), folder: target, id: picture }));
             if (!name) throw new Refusal(404, 'server.noPictureFound');
             return { file: path.join(target, name) };
         },

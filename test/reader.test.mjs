@@ -433,3 +433,26 @@ test('the words in a picture are read aloud, and the picture is marked meanwhile
     assert.match(asked[0], /^Fig\. 5 Layers, High Memory, Timers and Interrupts\b/u);
     assert.deepEqual(problems.filter(problem => !/data:|ERR_/u.test(problem)), []);
 });
+
+test('a wide table opens large from a page of the book, a note opens where one reads, a formula is copied as LaTeX', { skip }, async t => {
+    const cells = Array.from({ length: 30 }, (_, i) => `<td>column${i}</td>`).join(''), words = `<p>${`${FULL} `.repeat(12)}</p>`;
+    const html = `<title>Objects</title><h1>One</h1><p>Text<a href="#n1">1</a> and <math><semantics><mi>x</mi><annotation encoding="application/x-tex">x^2</annotation></semantics></math></p><table><tr>${cells}</tr></table>${words.repeat(6)}<aside id="n1" class="footnote">The note itself.</aside>`;
+    const { page, add, read, site, problems } = await openSite(t), book = await add('objects.html', Buffer.from(html));
+    await page.browserContext().overridePermissions(site, ['clipboard-read', 'clipboard-sanitized-write']);
+    await read(book);
+    await page.evaluate(() => document.querySelector('[data-mode="paged"]') || [...document.querySelectorAll('button')].find(({ ariaLabel }) => /ayar|setting/iu.test(ariaLabel || ''))?.click());
+    await page.waitForSelector('[data-mode="paged"]'); await page.$eval('[data-mode="paged"]', element => element.click());
+    await page.waitForSelector('.reader-object-expand'); await page.keyboard.press('Escape');
+    const place = () => page.$eval('.view', view => view.scrollLeft), before = await place();
+    await page.$eval('.reader-object-expand', element => element.click());
+    assert.ok(await page.$('.reader-object-dialog[open] table'));
+    await page.$eval('.reader-object-dialog', dialog => dialog.dispatchEvent(new Event('cancel', { cancelable: true })));
+    assert.deepEqual([await page.$('.reader-object-dialog'), await place()], [null, before]);
+    await page.$eval('.view a[href*="#"]', element => element.click());
+    await page.waitForFunction(() => /The note itself/u.test(document.querySelector('.epub-footnote-dialog')?.textContent));
+    assert.equal(await place(), before);
+    await page.keyboard.press('Escape');
+    await page.$eval('.view math', element => element.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await page.waitForFunction(async () => await navigator.clipboard.readText() === 'x^2', { polling: 50, timeout: 5000 });
+    assert.deepEqual(problems, []);
+});

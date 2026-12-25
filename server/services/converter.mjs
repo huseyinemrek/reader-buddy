@@ -8,6 +8,7 @@ if (!isMainThread) {
     const { openPdf, drawPage, cut } = await import('../../document/pdf.mjs');
     const { toEpub } = await import('../../document/epub.mjs');
     const { documentHtml } = await import('../../document/html.mjs');
+    const { fontCss } = await import('../../document/fonts.mjs');
     let kept = null;   // the PDF whose pages are being looked at
     const have = async file => { if (kept?.file !== file) { await kept?.pdf.loadingTask.destroy(); kept = { file, pdf: await openPdf(await fs.readFile(file)), sheets: new Map() }; } return kept.pdf; };
     const drawn = async (file, number, scaleOf) => {
@@ -29,29 +30,28 @@ if (!isMainThread) {
         },
         // A picture is cut when it is first looked at.
         async picture({ file, folder, id }) {
-            const made = (await fs.readdir(folder)).find(name => name === `${id}.png` || name === `${id}.jpeg`);
-            if (made) return made;
             const { blocks } = JSON.parse(await fs.readFile(path.join(folder, 'document.json'), 'utf8')), block = blocks.find(entry => entry.id === id && entry.type === 'figure');
             if (!block) return null;
-            const { data, type } = await cut(await drawn(file, block.page, 2), block.box, block.lying);
+            const { data } = await cut(await drawn(file, block.page, 2), block);
             await fs.writeFile(path.join(folder, `${id}.part`), data);
-            await fs.rename(path.join(folder, `${id}.part`), path.join(folder, `${id}.${type}`));
-            return `${id}.${type}`;
+            await fs.rename(path.join(folder, `${id}.part`), path.join(folder, `${id}.jpeg`));
+            return `${id}.jpeg`;
         },
         async epub({ file, folder, target, id, title }) {
             const document = JSON.parse(await fs.readFile(path.join(folder, 'document.json'), 'utf8')), images = new Map();
             for (const block of document.blocks.filter(entry => entry.type === 'figure')) {
-                const image = await cut(await drawn(file, block.page, 2), block.box, block.lying);
-                block.ink = image.ink; images.set(block.id, image);
+                images.set(block.id, await cut(await drawn(file, block.page, 2), block));
             }
-            await fs.writeFile(target, toEpub({ document, images }, { id: `urn:ink-reader:${id}`, title }));
+            const fonts = await Promise.all(document.fonts.map(async font => ({ ...font, data: await fs.readFile(path.join(folder, font.file)) })));
+            await fs.writeFile(target, toEpub({ document, images, fonts }, { id: `urn:ink-reader:${id}`, title }));
         },
         async document({ file, folder, base }) {
-            const { document } = await convertPdf(await fs.readFile(file), { figures: false }), part = `${folder}.part`;
+            const { document, fonts } = await convertPdf(await fs.readFile(file), { figures: false }), part = `${folder}.part`;
             await fs.mkdir(part, { recursive: true });
-            const html = documentHtml(document.blocks, { usualSpace: document.measures.space, image: block => `${base}/${block.id}`, link: page => `#page-${page}`, pageWidth: page => document.pages[page - 1].width });
-            const { contents, measures, title, pages } = document;
-            await fs.writeFile(path.join(part, 'content.json'), JSON.stringify({ format: 'pdf', title, pages: pages.length, sizes: pages.map(({ width, height }) => [Math.round(width), Math.round(height)]), contents, measures, html }));
+            const html = documentHtml(document.blocks, { usualSpace: document.measures.space, image: block => `${base}/${block.id}`, link: page => `#page-${page}` });
+            for (const { file: name, data } of fonts) await fs.writeFile(path.join(part, name), data);
+            const { contents, measures, title, pages } = document, style = fontCss(fonts, { at: base, scope: '.document', chosen: ':root[data-font="book"] .document', rest: 'var(--font)' });
+            await fs.writeFile(path.join(part, 'content.json'), JSON.stringify({ format: 'pdf', title, pages: pages.length, sizes: pages.map(({ width, height }) => [Math.round(width), Math.round(height)]), contents, measures, html, style }));
             await fs.writeFile(path.join(part, 'document.json'), JSON.stringify(document));
             await fs.rm(folder, { recursive: true, force: true });
             await fs.rename(part, folder);

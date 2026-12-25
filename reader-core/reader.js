@@ -15,14 +15,6 @@ import { installFootnotes, readChapters } from './epub.js';
 import { chat, openPlace, go as navigateTo, uploadFiles } from './bridge.js';
 import { letterAt, light, rangeOf } from './text.js';
 
-/** A drawing in one ink (its paper is clear) follows the colour of the text. */
-function markInk(image) {
-    const probe = new OffscreenCanvas(8, 8).getContext('2d');
-    probe.drawImage(image, 0, 0, 8, 8);
-    const { data } = probe.getImageData(0, 0, 8, 8);
-    if (data.filter((value, i) => i % 4 === 3 && value < 250).length > 8) image.classList.add('ink-picture');
-}
-
 export class Reader {
     contents = []; notes = []; mark = null; pages = 0; ready = false; trail = []; textless = false;
     draggingSplitter = false; returnTimer = 0; leaving = new AbortController();
@@ -190,11 +182,11 @@ export class Reader {
         this.sizes.observe(view.screen);
     }
 
-    showDocument({ html, pages, sizes, measures, contents }) {
+    showDocument({ html, pages, sizes, contents, style = '' }) {
+        this.style.textContent = style;
         this.text.innerHTML = html;
-        this.text.style.setProperty('--indent', `${measures.indent}em`);
         this.pages = pages; this.originals.fill(sizes);
-        for (const image of this.text.querySelectorAll('img')) { image.loading = 'lazy'; image.addEventListener('load', () => markInk(image), { once: true }); }
+        for (const image of this.text.querySelectorAll('img')) image.loading = 'lazy';
         this.view.fill([...this.text.querySelectorAll('[id][data-page]')], { pdf: true });
         this.textless = this.view.total < 20 * pages;
         this.originals.setSource(!this.textless);

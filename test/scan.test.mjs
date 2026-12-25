@@ -19,7 +19,7 @@ test('every reading is written, headers are tagged, and a sentence goes on over 
     ];
     const { blocks, doubts } = buildScan([pages[0]]), html = documentHtml(blocks, { image: () => '' });
     assert.deepEqual(blocks.map(({ type }) => type), ['aside', 'paragraph', 'code', 'paragraph']);
-    assert.match(html, /<p[^>]*class="aside \w+"[^>]*data-unspoken>CHAPTER ONE</u);
+    assert.match(html, /<p[^>]*class="aside \w+"[^>]*data-unspoken="">CHAPTER ONE</u);
     assert.match(html, /The <i>process<\/i>|The<i> process<\/i>/u);
     assert.match(html, /<pre[^>]*>int a;\n {4}b\(\);/u);
     assert.match(html, />\?</u, 'an unsure reading is written too'); assert.deepEqual(doubts, [{ page: 1, text: '?', score: 0.1 }]);
@@ -45,7 +45,7 @@ test('a reading is kept in the PDF, found by any viewer, and the document is mad
     assert.ok(Math.abs(items[0].transform[4] - 36) < 1);
     const { document } = await convertPdf(kept, { figures: false });
     assert.deepEqual(document.blocks.map(({ type, page }) => [type, page]), [['paragraph', 1], ['code', 2]], 'a page with its own text stays as it is, the read one comes from the models');
-    assert.equal(document.blocks[1].text, 'int lamp;\n    şu ışık;');
+    assert.equal(document.blocks[1].inlines.map(({ text }) => text).join(''), 'int lamp;\n    şu ışık;');
     // Read again: the new reading takes the place of the old one.
     const again = await openPdf(await writeReading(kept, [{ ...reading[0], lines: [] }], () => (x, y) => [x, y]));
     assert.deepEqual((await readingIn(again))[0].lines, []); await again.loadingTask.destroy();
@@ -53,7 +53,23 @@ test('a reading is kept in the PDF, found by any viewer, and the document is mad
 
 test('a region called code whose words are all short does not break the page', () => {
     const { blocks } = buildScan([{ page: 1, width: 800, height: 1000, regions: [region('algorithm', 0, 100, 800, 160)], lines: [line('a = b', 100, 105), line('c', 140, 135)] }]);
-    assert.equal(blocks[0].text, 'a = b\n    c');
+    assert.equal(blocks[0].inlines.map(({ text }) => text).join(''), 'a = b\n    c');
+});
+
+test('a formula that was read stands in its sentence or by itself with its number; one read with other letters, less surely than the words, stays as printed', () => {
+    const formula = (latex, sure, inline, ...box) => ({ ...region('formula', ...box), latex, sure, ...(inline && { inline }) });
+    const page = { page: 1, width: 800, height: 1000, regions: [region('text', 0, 100, 800, 130), formula('v_{\\pi}', 0.99, true, 170, 104, 195, 126), formula('E = mc^2', 0.99, false, 200, 200, 500, 240), region('formula_number', 700, 205, 760, 235), formula('\\aleph', 0.6, false, 200, 300, 500, 340)], lines: [line('We call vπ, the value', 90, 105), line('E = mc2', 200, 210), line('(3.1)', 700, 210), line('what', 200, 310)] };
+    const { blocks } = buildScan([page]), html = documentHtml(blocks, { image: () => 'x.png' });
+    assert.deepEqual(blocks.map(({ type }) => type), ['paragraph', 'formula', 'figure']);
+    assert.match(html, /We call <span class="katex"><math.*?v_\{\\pi\}<\/annotation>.*?<\/span>, the value/u, 'its comma stays in the sentence');
+    assert.equal(blocks[1].label, '(3.1)');
+    const limit = documentHtml([{ id: 'b1', page: 1, type: 'formula', latex: '\\underset{a}{\\operatorname*{max}} x' }], { image: () => '' });
+    assert.doesNotMatch(limit, /<m[io][^>]*><[a-z]/u, 'nothing stands inside what holds letters only'); assert.match(limit, /<munder><mrow><mi[^>]*>max<\/mi><mo>.<\/mo><\/mrow><mi>a<\/mi><\/munder>/u);
+});
+
+test('program text keeps the colour and weight it is printed in', () => {
+    const { blocks } = buildScan([{ page: 1, width: 800, height: 1000, regions: [region('algorithm', 0, 100, 800, 160), region('text', 0, 200, 800, 300)], lines: [line('return NULL;', 100, 105, { return: { colour: [0, 0, 220], bold: true } }), ...[205, 235, 265].map(y => line('plain words here', 100, y, { plain: { colour: [0, 0, 0] }, words: { colour: [0, 0, 0] }, here: { colour: [0, 0, 0] } }))] }]);
+    assert.match(documentHtml(blocks, { image: () => '' }), /<pre[^>]*><span class="tint"[^>]*><b>return<\/b><\/span> NULL;<\/pre>/u);
 });
 
 test('words stand as they are printed: down the page, or lying as the page lies; its head stays level', () => {
@@ -76,8 +92,49 @@ test('small kana beside a line go to the characters they stand at, however wide 
     assert.deepEqual(made.map(({ text }) => text), ['容易な道', 'そのみち']); assert.equal(made[0].words[0].ruby, 'たやす');
 });
 
-test('the words of a picture stand unseen after its caption; a formula keeps them as its description', () => {
-    const box = { x0: 0, y0: 0, x1: 100, y1: 100 }, html = documentHtml([{ id: 'b1', page: 1, start: true, type: 'figure', box, text: ['High Memory', 'a < b'], caption: [{ text: 'Fig. 5' }] }, { id: 'b2', page: 1, type: 'figure', kind: 'formula-picture', box, text: ['x = 1'] }], { image: ({ id }) => id });
-    assert.match(html, /<figcaption>Fig\. 5<\/figcaption><span class="said">\nHigh Memory\na &lt; b<\/span><\/figure>/u);
+test('the words of a picture stand unseen after it; a formula keeps them as its description', () => {
+    const box = { x0: 0, y0: 0, x1: 100, y1: 100 }, html = documentHtml([{ id: 'b1', page: 1, start: true, type: 'figure', box, text: ['High Memory', 'a < b'] }, { id: 'b2', page: 1, type: 'figure', kind: 'formula-picture', box, text: ['x = 1'] }], { image: ({ id }) => id });
+    assert.match(html, /<span class="said">\nHigh Memory\na &lt; b<\/span><\/figure>/u);
     assert.match(html, /alt="x = 1"/u); assert.equal(html.match(/class="said"/gu).length, 1);
+});
+
+test('parts printed side by side stand side by side, each with what is printed under it, and the caption stands below them all', () => {
+    const at = [100, 320, 540], page = { page: 1, width: 800, height: 1000, regions: [region('text', 80, 60, 720, 90), ...at.flatMap(x => [region('image', x, 200, x + 160, 360), region('figure_title', x + 40, 370, x + 120, 395)]), region('figure_title', 290, 420, 510, 445)],
+        lines: [line('The words above the pictures reach from one side to the other', 85, 65), line('Left', 160, 372), line('Mid', 385, 372), line('Right', 595, 372), line('Fig. 7: three results', 295, 422)] };
+    const { blocks } = buildScan([page]), columns = blocks.filter(({ column }) => column);
+    assert.deepEqual(columns.map(({ type, column }) => [type, column]), [1, 2, 3].flatMap(n => [['figure', n], ['paragraph', n]]));
+    assert.equal(blocks.at(-1).inlines[0].text, 'Fig. 7: three results'); assert.equal(blocks.at(-1).column, undefined); assert.equal(blocks.at(-1).align, 'center');
+});
+
+test('a formula in a line says what the words say, better; one with signs nobody else saw, over several lines or where nothing is written marks nothing', () => {
+    const formula = (latex, ...box) => ({ ...region('formula', ...box), latex, sure: 0.95, score: 0.01, inline: true });
+    const { blocks } = buildScan([{ page: 1, width: 800, height: 1000, regions: [region('text', 0, 100, 800, 160), formula('\\overbrace{12}^{\\infty}', 165, 104, 195, 126), formula("A^{'}", 238, 104, 262, 126), formula('\\frac{a}{b}', 90, 100, 400, 160), formula('x^{2}', 300, 600, 500, 900)], lines: [line("of size 12 and A' here", 90, 105), line('and more of the text', 90, 135)] }]);
+    assert.equal(blocks.length, 1);
+    assert.deepEqual(blocks[0].inlines.filter(({ latex }) => latex).map(({ text }) => text), ["A'"]);
+});
+
+test('a part whose words stand elsewhere is not shown again; one nothing was read of is shown as it is printed', () => {
+    const pages = [1, 2, 3, 4].map(page => ({ page, width: 800, height: 1000, regions: [region('paragraph_title', 80, 20, 400, 45), region('text', 80, 100, 720, 130), region('text', 700, 300, 720, 320)], lines: [line('The chapter', 85, 22), line(String(page + 70), 700, 22), line(`Page ${'abcd'[page - 1]} has words of its own that fill it`, 85, 105)] }));
+    assert.deepEqual(buildScan(pages).blocks.filter(({ page }) => page === 2).map(({ type }) => type), ['aside', 'aside', 'paragraph', 'figure']);
+});
+
+test('a hyphen at the end of a line stays where the book writes the word with it, and a title has one weight', () => {
+    const { blocks } = buildScan([{ page: 1, width: 800, height: 1000, regions: [region('paragraph_title', 80, 40, 500, 65), region('text', 80, 100, 720, 200)], lines: [line('Optimal Policies and Functions', 85, 42, { Optimal: { stroke: 4 }, Policies: { stroke: 2 }, Functions: { stroke: 4 }, and: { stroke: 4 } }), line('the action-value function and the action-', 85, 105), line('value of a state in this exam-', 85, 135), line('ple of the text of the book', 85, 165)] }]);
+    assert.deepEqual(blocks[0].inlines, [{ text: 'Optimal Policies and Functions', bold: true }]);
+    assert.equal(blocks[1].inlines.map(({ text }) => text).join(''), 'the action-value function and the action-value of a state in this example of the text of the book');
+});
+
+test('the numbers beside a listing stand in its lines, though the listing was seen without them', () => {
+    const { blocks } = buildScan([{ page: 1, width: 800, height: 1000, regions: [region('algorithm', 125, 100, 700, 190)], lines: [line('1', 100, 105), line('int main() {', 140, 105), line('2', 100, 135), line('return 0;', 180, 135), line('3', 100, 165), line('}', 140, 165)] }]);
+    assert.deepEqual(blocks.map(({ type, inlines }) => [type, inlines.map(({ text }) => text).join('')]), [['code', '1   int main() {\n2       return 0;\n3   }']]);
+});
+
+test('a number whose box touches the words after it stands before them', () => {
+    const { blocks } = buildScan([{ page: 1, width: 800, height: 1000, regions: [region('paragraph_title', 90, 95, 400, 130)], lines: [{ ...line('Images and Cards', 118, 100), box: [118, 99, 300, 120] }, { ...line('g)', 98, 102), box: [98, 102, 130, 122] }] }]);
+    assert.equal(blocks[0].inlines.map(({ text }) => text).join(''), 'g) Images and Cards');
+});
+
+test('the number of a line written from the right stands first in it', () => {
+    const { blocks } = buildScan([{ page: 1, width: 800, height: 1000, regions: [region('text', 400, 95, 700, 130)], lines: [{ ...line('כתב', 500, 100), rtl: true, box: [500, 100, 660, 120] }, { ...line('1.', 680, 100), box: [680, 100, 700, 120] }] }]);
+    assert.equal(blocks[0].inlines.map(({ text }) => text).join(''), '1. כתב');
 });

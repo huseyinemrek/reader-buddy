@@ -1,36 +1,30 @@
 .document { overflow-wrap: break-word; hyphens: auto; }
 .document .leaf + .leaf { break-before: page; margin-top: 3em; }
 .document p { margin: 0; margin-block-start: var(--paragraph, 0); }
-.document p.indent { text-indent: var(--indent, 1.4em); }
 .document p.entry, .document p.entry > a { display: flex; gap: .4em; align-items: baseline; color: inherit; text-decoration: none; flex: 1; } .document .dots { flex: 1; min-width: 1em; border-bottom: .12em dotted currentColor; opacity: .45; }
 .document :is(h1, h2, h3, h4) { font-weight: 400; line-height: 1.25; margin: 0; text-wrap: balance; break-after: avoid; }
 .document .center { text-align: center; } .document .right { text-align: right; }
 .document .columns { display: grid; align-items: start; margin-block-start: var(--paragraph, 0.75em); }
 .document .column { min-width: 0; }
 .document .column > :first-child { margin-block-start: 0; }
-.document blockquote { margin: 0; }
 .document ul { list-style: none; margin: 0; padding-inline-start: 1.7em; }
 .document li { margin: 0; } .document li > .marker { display: inline-block; min-width: 1.3em; margin-inline-start: -1.5em; }
-.document figure { margin: 0; text-align: center; break-inside: avoid; } .document figure.right { text-align: right; } .document figure.left { text-align: left; }
-.document img { max-width: 100%; height: auto; }
-.document figcaption { font-size: .85em; line-height: 1.4; margin-top: .6em; opacity: .8; text-align: left; }
-.document figure.table { display: block; overflow-x: auto; text-align: left; }
-.document table { border-collapse: collapse; font-size: .84em; line-height: 1.4; width: 100%; }
-.document :is(td, th) { padding: .45em .7em; vertical-align: top; text-align: start; border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
-.document th { border-bottom-width: 2px; }
+.document figure { margin: 0; text-align: center; break-inside: avoid; }
+.document figure > img { display: block; width: 100%; } .document img { max-width: 100%; height: auto; }
+.document figure.table { width: fit-content; max-width: 100%; box-sizing: border-box; overflow-x: auto; text-align: start; }
+.document figure.table[dir="rtl"] { margin-left: auto; }
+.document table { border-collapse: collapse; line-height: 1.4; width: 100%; }
+.document :is(td, th) { padding: .45em .7em; vertical-align: top; text-align: start; } .document figure.ruled :is(td, th) { border: 1px solid color-mix(in srgb, currentColor 40%, transparent); }
 .document pre { margin: 0; white-space: pre-wrap; }
-.document .formula { overflow-x: auto; }
-.document div.formula { display: flex; align-items: center; margin: 0; } .document div.formula > :first-child { flex: 1; } .document div.formula > .label { margin-left: 1em; } .document figure.page img { width: 100% !important; }
+.document div.formula { display: flex; align-items: center; margin: 0; } .document div.formula > :first-child { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; } .document div.formula math { width: max-content; margin: 0; } .document div.formula > .label { margin-left: 1em; }
 .document figure > .said { display: block; block-size: 1px; overflow: hidden; font-size: 1px; line-height: 1px; clip-path: inset(50%); }
-.document p.aside { font-size: .75em; line-height: 1.4; opacity: .55; }
+.document p.aside { line-height: 1.4; opacity: .55; }
 .document p.aside.center { text-align: center; }
 .document p.aside.right { text-align: right; }
 .document p.note { line-height: 1.45; opacity: .85; }
-@media (prefers-color-scheme: dark) { .document .ink img { filter: invert(1); } }
-.document p.hang { padding-inline-start: 1.4em; text-indent: -1.4em; }
 .document :is(sup, sub) { line-height: 0; font-size: .72em; }
 /* Cells that stand side by side without rules around them. */
-.document figure.plain table { width: auto; font-size: 1em; } .document figure.plain td { padding: .1em 1.6em .1em 0; border: 0; }
+.document figure.plain table { width: auto; } .document figure.plain td { padding: .1em 1.6em .1em 0; border: 0; }
 /* A printed colour, drawn towards the reader's own text colour so that it can be read on any page. */
 .document .tint { color: color-mix(in oklab, var(--tint) 70%, currentColor); }
 /* Words set sideways at the edge of the page stand there beside the text. */
@@ -41,3 +35,5 @@
 /* Words that run down the printed page, or lie on it, do so here. */
 .document .way { max-height: 90vh; overflow: auto; } .document .way img { max-height: 100%; }
 .document .down { writing-mode: vertical-rl; } .document :is(.lies-down, .lies-up) { writing-mode: vertical-rl; text-orientation: sideways; } .document :is(.lies-up, .over) { transform: rotate(180deg); }
+/* Small capitals. */
+.document .caps { font-variant-caps: small-caps; }

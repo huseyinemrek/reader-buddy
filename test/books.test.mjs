@@ -169,7 +169,6 @@ test('copy helpers strip soft hyphens, drop sequential code line numbers and rea
     assert.equal(stripCodeLineNumbers('1  a\n3  b\n4  c'), '1  a\n3  b\n4  c');
     assert.equal(cleanCopiedText('1\tfoo\u00adbar\n\n\n\n2\tbaz\n3\tqux', { isCode: true }), 'foobar\n\nbaz\nqux');
 
-    assert.equal(latexOf({ dataset: { latex: 'x^2 + y^2' } }), 'x^2 + y^2');
     assert.equal(latexOf({ querySelector: sel => sel.includes('application/x-tex') ? { textContent: ' \\frac{1}{2} ' } : null }), '\\frac{1}{2}');
 });
 

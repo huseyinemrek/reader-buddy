@@ -44,7 +44,13 @@ function isTableGrid(strips) {
 
 /** Order upright lines by recursive binary max-gap XY-cut: respects multi-column gutters, borderless tables, tilted lines, and out-of-order headings. */
 export function orderLines(lines) {
-    if (!lines.length || lines.some(line => line.turned)) return lines;
+    const lying = lines.filter(line => line.turned), upright = lines.filter(line => !line.turned);
+    if (lying.length >= upright.length) return lines;
+    if (lying.length) {   // words that stand sideways on an upright page go before what is printed beside them or below
+        const ordered = orderLines(upright);
+        for (const line of lying) { const at = ordered.findIndex(({ box }) => box[3] > line.box[1]); ordered.splice(at < 0 ? ordered.length : at, 0, line); }
+        return ordered;
+    }
     const rtl = lines.every(line => line.rtl);
     let colGroup = 0;
 
@@ -99,12 +105,11 @@ export function orderLines(lines) {
     return visit(lines);
 }
 
-/** True when a group of upright lines shares a vertical centre axis tighter than either edge and the book's word gap. */
+/** Whether lines are printed around one axis: their ends differ by more than a space between words, their middles by less, and by less than half of that: where only one end moves, the middle moves by half. */
 export function centredLines(lines) {
     if (lines.length < 2 || lines.some(line => line.turned)) return false;
-    const spread = values => Math.max(...values) - Math.min(...values);
+    const spread = values => Math.max(...values) - Math.min(...values), ends = [0, 2].map(at => spread(lines.map(({ box }) => box[at])));
     const gaps = lines.flatMap(({ words }) => (words || []).slice(1).map((word, i) => Math.max(word.box[0] - words[i].box[2], words[i].box[0] - word.box[2]))).filter(gap => gap > 0);
-    const axis = spread(lines.map(({ box }) => (box[0] + box[2]) / 2));
-    const bound = Math.min(spread(lines.map(({ box }) => box[0])), spread(lines.map(({ box }) => box[2])), ...(gaps.length ? [median(gaps)] : []));
-    return axis < bound;
+    const space = gaps.length ? median(gaps) : Math.min(...ends);
+    return Math.min(...ends) > space && spread(lines.map(({ box }) => (box[0] + box[2]) / 2)) < Math.min(space, Math.min(...ends) / 2);
 }

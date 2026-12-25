@@ -21,5 +21,5 @@ export function typeSize({ text, height = 0, size: said }) {
     if (said) return said;   // the file says it
     if (!height || !/[\p{L}\p{N}]/u.test(text)) return 0;
     if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)) return height / 0.88;
-    return height / ((/[\p{Lu}\p{N}bdfhiklt]/u.test(text) ? 0.7 : 0.47) + (/[gjpqyçşğ,;()[\]{}]/u.test(text) ? 0.21 : 0));
+    return height / ((/[\p{Lu}\p{N}bdfhiklt\u05dc]/u.test(text) ? 0.7 : 0.47) + (/[gjpqyçşğ\u05da\u05df\u05e3\u05e5\u05e7,;()[\]{}]/u.test(text) ? 0.21 : 0));
 }

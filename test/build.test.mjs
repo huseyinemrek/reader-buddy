@@ -6,6 +6,7 @@ import { convertPdf } from '../document/convert.mjs';
 import { toEpub } from '../document/epub.mjs';
 import { documentHtml } from '../document/html.mjs';
 import { readLigatures } from '../document/own.mjs';
+import { findRegions } from '../document/regions.mjs';
 import { joinPages } from '../document/scan/build.mjs';
 import { readEpub } from '../server/services/epub.mjs';
 import { makePdf } from './helpers.mjs';
@@ -58,7 +59,7 @@ test('two independent columns stay in column reading order and render as respons
     const html = documentHtml(JSON.parse(JSON.stringify(blocks)), { image: () => '' });
     assert.equal(html.match(/<div class="columns"/gu)?.length, 1);
     assert.equal(html.match(/<div class="column" /gu)?.length, 2);
-    assert.match(html, /grid-template-columns: minmax\(0, [\d.]+fr\) minmax\(0, [\d.]+fr\) minmax\(0, [\d.]+fr\)/u);
+    assert.match(html, /grid-template-columns: minmax\(min-content, [\d.]+fr\) minmax\(min-content, [\d.]+fr\) minmax\(min-content, [\d.]+fr\)/u);
     document.contents = [{ title: 'Delta entry 45', level: 1, page: 1, block: blocks[4].id }];
     const epub = readEpub(toEpub({ document, images: new Map() }, { id: 'urn:test:columns' }));
     assert.match(epub.text(epub.chapters[1]), /grid-column: 3[^>]+>\s*<p[^>]+>Delta entry 45/u);
@@ -91,23 +92,14 @@ test('centred lines are ordered top to bottom and centred even when the heading 
     ]);
 });
 
-test('readLigatures expands a ligature glyph only when the outline names it uniquely', () => {
-    const makeLine = (prefix, glyph, suffix, ligature = true) => ({
-        text: `${prefix}${glyph}${suffix}`,
-        words: [
-            { text: prefix, ligature: false, font: 'F1' },
-            { text: glyph, ligature, font: 'FLig' },
-            { text: suffix, ligature: false, font: 'F1' }
-        ]
-    });
-    const unique = makeLine('', 'T', 'e Vampire');
-    const ambiguous = makeLine('a', 'x', 'b');
-    readLigatures([{ lines: [unique, ambiguous] }], [
-        { title: '1 The Vampire in Prehistory' },
-        { title: 'a1b and a2b' }
-    ]);
-    assert.equal(unique.text, 'The Vampire');
-    assert.equal(ambiguous.text, 'axb');
+test('a sign for several letters is read by the words of the book and by its width; what stays open stays as it is', () => {
+    const roman = { title: 'Roman', widths: new Map([...'abcdefghijklmnopqrstuvwxyzTW'].map(letter => [letter, 'il'.includes(letter) ? 300 : 500])) };
+    const signs = { title: 'Lig', widths: new Map([['`', 960], ['x', 1000]]) };
+    const line = (...words) => ({ text: words.map(([text]) => text).join(''), words: words.map(([text, ligature]) => ({ text, ligature, face: ligature ? signs : roman })) });
+    const read = ['e night', 'at was', 'ey said'].map(rest => line(['`', true], [rest])), open = line(['a'], ['x', true], ['b']);
+    readLigatures([{ lines: [...read, open, line(['whole vampire that they once the end'])] }], [{ title: 'accb and addb' }]);
+    assert.deepEqual(read.map(({ text }) => text), ['The night', 'That was', 'They said']);
+    assert.equal(open.text, 'axb', 'two readings, neither better');
 });
 
 test('a centred epigraph band above flowing prose keeps prose reflowable and centres only the epigraph', async () => {
@@ -150,6 +142,8 @@ test('a first-line indented paragraph after a nearly full line stays whole', asy
     ]]);
     assert.equal(blocks.length, 2);
     assert.match(text(blocks[1]), /^Second paragraph starts with an ordinary first-line indent and returns/u);
+    assert.ok(Math.abs(blocks[1].indent - 18 / 11) < 0.3, `indent ${blocks[1].indent}`); assert.equal(blocks[0].indent, undefined);
+    assert.match(documentHtml(blocks, { image: () => '' }), /text-indent: 1\.\d+em/u);
 });
 
 test('a figure beside a multi-line caption stays side by side in proportional columns', async () => {
@@ -176,7 +170,7 @@ test('a figure beside a multi-line caption stays side by side in proportional co
     assert.equal(prose.colGroup, undefined);
     const html = documentHtml(blocks, { image: ({ id }) => `/img/${id}` });
     assert.equal(html.match(/<div class="columns"/gu)?.length, 1);
-    assert.match(html, /style="width: 100%"/u);
+    assert.match(html, /style="width: 100%;/u);
 });
 
 test('a centred subheading above a full-width justified paragraph does not centre the first line of prose', async () => {
@@ -195,4 +189,45 @@ test('a centred subheading above a full-width justified paragraph does not centr
         [null, 'In the story']
     ]);
     assert.match(text(blocks[1]), /Apollonius.*fine bride/u);
+});
+
+test('a small mark drawn before a line is its bullet, and a picture has the width it is printed in', async () => {
+    const words = ['First thing to do', 'Second thing to do'].map((text, i) => ({ text, size: 20, box: [100, 100 + 40 * i, 300, 120 + 40 * i], words: text.split(' ').map((word, n) => ({ text: word, size: 20, box: [100 + 50 * n, 100 + 40 * i, 145 + 50 * n, 120 + 40 * i] })) }));
+    const page = { width: 800, height: 1000, lines: words, painted: { images: [[100, 300, 400, 500]], strokes: [[80, 106, 88, 114], [80, 146, 88, 154]] } };
+    findRegions([page]);
+    assert.deepEqual(page.lines.map(({ text }) => text), ['• First thing to do', '• Second thing to do']);
+    assert.deepEqual(page.regions.map(({ label }) => label).filter(label => label === 'image'), ['image']);
+});
+
+test('numbered notes with a hanging margin stay whole, and the next number begins the next note', () => {
+    const line = (text, x0, y0, second) => ({ text, size: 20, box: [x0, y0, x0 + 600 - (x0 - 100), y0 + 20], words: text.split(' ').map((word, i) => ({ text: word, size: 20, box: [i ? second + 60 * (i - 1) : x0, y0, (i ? second + 60 * (i - 1) : x0) + 50, y0 + 20] })) });
+    const page = { width: 800, height: 1000, painted: { images: [], strokes: [] }, lines: [line('3 See the long book that he wrote', 100, 100, 130), line('and what it says of the matter', 130, 124, 190), line('4 See the other book as well now', 100, 148, 130), line('5 And this one', 100, 172, 130)] };
+    findRegions([page]);
+    assert.deepEqual(page.regions.map(({ lines }) => lines.length), [2, 1, 1]);
+});
+
+test('a dash inside a sentence and dots before a word begin nothing new', () => {
+    const line = (text, y0) => ({ text, size: 20, box: [100, y0, 700, y0 + 20], words: text.split(' ').map((word, i, all) => ({ text: word, size: 20, box: [100 + i * 600 / all.length, y0, 100 + (i + 0.9) * 600 / all.length, y0 + 20] })) });
+    const page = { width: 800, height: 1000, painted: { images: [], strokes: [] }, lines: [line('Unable to exist in the presence of matter . . . we', 100), line('often fail to recognise what these concepts of time', 124), line('– past, present and future – are to those who live', 148), line('and work in the city through all the days of the year', 172)] };
+    findRegions([page]);
+    assert.deepEqual(page.regions.map(({ label, lines }) => [label, lines.length]), [['text', 4]]);
+});
+
+test('centred lines stay lines, also where two begin at the same place by chance', async () => {
+    const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.TimesRoman), page = pdf.addPage([420, 600]), said = ['Appendix 202', 'Websites and Media 228', 'Acknowledgements 2290', 'Photo Acknowledgements 231', 'Index 232'];
+    said.forEach((line, i) => page.drawText(line, { x: 210 - font.widthOfTextAtSize(line, 11) / 2, y: 500 - 15 * i, size: 11, font }));
+    const { document: { blocks } } = await convertPdf(await pdf.save(), { figures: false });
+    assert.deepEqual(blocks.map(block => [text(block), block.align]), said.map(line => [line, 'center']));
+});
+
+test('a title is centred though the notes around it begin where it does; an indented line that fills its row is not', async () => {
+    const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.TimesRoman), page = pdf.addPage([420, 600]), width = (line, size) => font.widthOfTextAtSize(line, size);
+    const title = 'From Myth to Reality', x = 210 - width(title, 14) / 2, full = 'A line that fills the whole width of its page from one side to the other.', left = 210 - width(full, 11) / 2;
+    page.drawText('An indented line that fills its row to the very end of the text, not', { x: 390 - left - width('An indented line that fills its row to the very end of the text, not', 11) + 30, y: 540, size: 11, font });
+    for (const y of [500, 485, 470]) page.drawText(full, { x: left, y, size: 11, font });
+    page.drawText(title, { x, y: 420, size: 14, font });
+    page.drawText('hanging', { x, y: 380, size: 11, font });
+    const { document: { blocks } } = await convertPdf(await pdf.save(), { figures: false });
+    assert.equal(blocks.find(block => text(block) === title).align, 'center');
+    assert.notEqual(blocks.find(block => text(block).startsWith('An indented')).align, 'center');
 });
