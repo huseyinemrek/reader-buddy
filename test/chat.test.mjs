@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai';
 import { bookText } from '../ai/texts.mjs';
 import { fauxAccounts, startServer, makeEpub, makePdf } from './helpers.mjs';
@@ -48,6 +50,37 @@ test('a chat goes on with what was said, also one that came from the old app', a
     assert.deepEqual((await call('GET', '/chats/eski')).json.messages.map(({ text }) => text), ['soru', 'yanıt', 'c', 'Üç']);
     assert.equal((await call('DELETE', `/chats/${chat.id}`)).status, 200);
     assert.deepEqual((await call('GET', '/chats')).json.map(({ id }) => id), ['eski']);
+});
+test('a chat tells how full it is, is summed up when it is long, and has one file, which is its call as well', async t => {
+    const { call, model, ask, folder, options } = await withModel(t), long = 'The lamp stood by the window. '.repeat(3500);
+    model.setResponses([fauxAssistantMessage('Bir'), fauxAssistantMessage(long), fauxAssistantMessage(long)]);
+    const { chat } = await ask('ilk soru'), full = async () => (await call('GET', `/chats/${chat.id}/fullness`)).json.fullness, before = await full();
+    assert.ok(before.tokens > 0 && before.window >= before.tokens);
+    assert.equal((await call('POST', `/chats/${chat.id}/shorten`)).status, 409);   // there is nothing to sum up yet
+    await ask('b', { chat: chat.id }); await ask('c', { chat: chat.id });
+    const longer = await full();
+    assert.ok(longer.tokens > before.tokens);
+    let heard = '';
+    const sum = context => { heard += JSON.stringify(context.messages); return fauxAssistantMessage('Lamba üzerine konuşuldu.'); };
+    model.setResponses([sum, sum]);   // (Pi asks twice when the cut falls within an answer)
+    const shortened = await call('POST', `/chats/${chat.id}/shorten`);
+    assert.equal(shortened.status, 200, JSON.stringify(shortened.json));
+    assert.match(heard, /ilk soru/u);
+    assert.ok(shortened.json.fullness.tokens < longer.tokens);
+    model.setResponses([context => { heard = JSON.stringify(context.messages); return fauxAssistantMessage('Dört'); }]);
+    await ask('sonra?', { chat: chat.id });
+    assert.match(heard, /Lamba üzerine konuşuldu/u); assert.doesNotMatch(heard, /ilk soru/u);
+    assert.equal((await call('GET', `/chats/${chat.id}`)).json.messages.length, 8);
+
+    const { calls } = (await call('GET', '/calls')).json;
+    assert.deepEqual(calls.map(({ kind, label, status, model: name }) => [kind, label, status, name]), [['chat', 'ilk soru', 'done', options.model]]);
+    assert.deepEqual([fs.readdirSync(path.join(folder, 'ai', 'chats')).length, fs.readdirSync(path.join(folder, 'ai', 'calls')).length], [1, 0]);
+    const told = (await call('GET', `/calls/${calls[0].id}`)).bytes.toString();
+    assert.match(told, /ilk soru/u); assert.match(told, /"role":"summary"/u);
+    model.setResponses([fauxAssistantMessage('Beş')]);
+    assert.equal((await call('POST', `/calls/${calls[0].id}/ask`, { text: 'buradan' })).status, 202);
+    while ((await call('GET', `/chats/${chat.id}`)).json.running) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual((await call('GET', `/chats/${chat.id}`)).json.messages.slice(-2).map(({ text }) => text), ['buradan', 'Beş']);
 });
 test('an answer is stopped, a failure is told in plain words, and a wrong request is refused', async t => {
     const { call, model, ask, listen, options } = await withModel(t);

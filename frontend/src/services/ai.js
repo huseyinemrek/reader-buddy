@@ -14,6 +14,8 @@ export const deleteChat = id => api(`/chats/${encodeURIComponent(id)}`, { method
 export const streamChatTurn = (body, options = {}) => stream('/chats', { method: 'POST', body, ...options });
 export const followChatTurn = (id, options = {}) => stream(`/chats/${encodeURIComponent(id)}/turn`, options);
 export const stopChatTurn = id => api(`/chats/${encodeURIComponent(id)}/turn`, { method: 'DELETE' });
+export const fetchFullness = (id, { provider, model }) => api(`/chats/${encodeURIComponent(id)}/fullness?${new URLSearchParams({ provider, model })}`);
+export const shortenChat = id => api(`/chats/${encodeURIComponent(id)}/shorten`, { method: 'POST' });
 export const undoChatTurn = turnId => api(`/undo/${encodeURIComponent(turnId)}`, { method: 'POST' });
 export const fetchLibraryBooks = () => api('/library');
 

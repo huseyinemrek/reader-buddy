@@ -6,7 +6,7 @@ const PROJECT_ROOT = path.join(import.meta.dirname, '../..');
 const DEFAULT_DIST = path.join(PROJECT_ROOT, 'frontend', 'dist');
 
 export const STYLE_FILE = path.join(PROJECT_ROOT, 'document', 'document.css');
-export const ASSET_ROUTE = /^\/api\/books\/[^/]+\/(?:cover|pictures\/[^/]+|pages\/[^/]+|files\/.+|epub|text\.pdf)$/u;
+export const ASSET_ROUTE = /^\/api\/(?:books\/[^/]+\/(?:cover|(?:wiki\/)?pictures\/[^/]+|pages\/[^/]+|files\/.+|epub|text\.pdf)|characters\/[^/]+\/[^/]+\/[^/]+|files\/content)$/u;
 export const BASE_POLICY = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 export const AUTH_POLICY = `${BASE_POLICY}; script-src 'self' https://www.gstatic.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com`;
 const DEFAULT_EXTENSION_ORIGINS = ['chrome-extension://eihojopagnlgfggmnkkebbafdhmdehik'];

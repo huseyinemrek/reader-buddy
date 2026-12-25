@@ -29,6 +29,7 @@ import { createCallsController } from './controllers/calls.mjs';
 import { createChatsController } from './controllers/chats.mjs';
 import { createComputeController } from './controllers/compute.mjs';
 import { createExtensionController } from './controllers/extension.mjs';
+import { createFilesController } from './controllers/files.mjs';
 import { createMarksController } from './controllers/marks.mjs';
 import { createMapController } from './controllers/map.mjs';
 import { createOcrController } from './controllers/ocr.mjs';
@@ -42,6 +43,7 @@ import { createCallsRouter } from './routes/calls.mjs';
 import { createChatsRouter } from './routes/chats.mjs';
 import { createComputeRouter } from './routes/compute.mjs';
 import { createExtensionRouter } from './routes/extension.mjs';
+import { createFilesRouter } from './routes/files.mjs';
 import { createMarksRouter } from './routes/marks.mjs';
 import { createMapRouter } from './routes/map.mjs';
 import { createOcrRouter } from './routes/ocr.mjs';
@@ -143,6 +145,7 @@ export function createApp({
     expressApp.use(createMapRouter({ controller: createMapController(), limits }));
     expressApp.use(createSpeechRouter({ controller: createSpeechController(speech), limits }));
     expressApp.use(createCallsRouter({ controller: createCallsController(), limits }));
+    expressApp.use(createFilesRouter({ controller: createFilesController() }));
     expressApp.use(createVaultRouter({ controller: createVaultController(), limits }));
 
     expressApp.use('/api', apiNotFound);

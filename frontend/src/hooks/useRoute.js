@@ -1,4 +1,4 @@
-// History API router supporting /, /notes, /book/:id, /wiki, /calls, and /admin.
+// History API router supporting /, /notes, /book/:id, /wiki, /calls, /files, and /admin.
 import { useCallback, useEffect, useState } from 'react';
 
 function parseRoute(pathname = location.pathname) {
@@ -7,6 +7,7 @@ function parseRoute(pathname = location.pathname) {
     if (pathname === '/notes') return { page: 'notes', bookId: null, path: pathname };
     if (pathname === '/wiki') return { page: 'wiki', bookId: null, path: pathname };
     if (pathname === '/calls') return { page: 'calls', bookId: null, path: pathname };
+    if (pathname === '/files') return { page: 'files', bookId: null, path: pathname };
     if (pathname === '/admin') return { page: 'admin', bookId: null, path: pathname };
     return { page: 'library', bookId: null, path: pathname };
 }

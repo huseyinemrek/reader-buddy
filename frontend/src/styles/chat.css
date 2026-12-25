@@ -237,6 +237,16 @@
 .ai-delete-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 6px; border-radius: 8px; background: #3b1d22; border: 1px solid rgba(220, 38, 38, 0.45); font-size: 13px; }
 .ai-delete-bar span { margin-right: auto; }
 
+/* How full the chat is */
+#ai-form .ai-row { position: relative; }
+.ai-fullness { flex: none; margin-inline-start: auto; font-size: 12.5px; }
+.ai-fullness summary { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-radius: 8px; color: var(--quiet); cursor: pointer; list-style: none; font-variant-numeric: tabular-nums; }
+.ai-fullness summary::-webkit-details-marker { display: none; }
+.ai-fullness summary:hover, .ai-fullness[open] summary { background: #1e2925; color: var(--ink); }
+.ai-fullness meter { width: 44px; height: 8px; }
+.ai-fullness > div { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 6; display: grid; gap: 8px; width: min(290px, 80vw); padding: 14px; border: 1px solid #3a504a; border-radius: 12px; background: #151b19; color: var(--ink); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); }
+.ai-fullness p { margin: 0; color: var(--quiet); line-height: 1.5; }
+
 /* Compact unified context button & popover (scope + spoiler + passage) */
 .ai-context-wrap { flex: 0 1 auto; min-width: 0; max-width: 58%; }
 #personal-ai #ai-context-btn {

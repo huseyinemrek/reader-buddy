@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Telling } from './telling.mjs';
 import { SYSTEM, turnText } from './prompt.mjs';
-import { ask } from './session.mjs';
+import { ask, fullnessOf, shorten } from './session.mjs';
 import { terminal } from './tool.mjs';
 import { undo } from './undo.mjs';
 
@@ -43,16 +43,28 @@ export class Companion {
         const missing = await this.texts.prepare(bookId), books = this.store.books(), book = books.find(entry => entry.id === bookId);
         signal.throwIfAborted();
         const played = chat.options.character && book ? await this.characters.part(book, chat.options.character) : null, folder = played ? await this.characters.heard(book) : this.texts.folder;
-        const tool = terminal({ ...this, turn: id, folder, signal, ontell: event => telling.tell(event) });
+        const tool = terminal({ ...this, turn: id, folder, talks: played ? {} : this.accounts.calls?.talks, signal, ontell: event => telling.tell(event) });
         const file = this.sessionFile(chat.id), line = book && await this.texts.lineOf(book, view?.section || 0, view?.text || '');
         const said = turnText({ question, book, file: book && this.texts.name(book), line, view, options: chat.options, books, missing });
         try {
             await ask({
-                accounts: this.accounts, provider, model, level, system: played?.system || SYSTEM, tools: [tool], file, cwd: this.texts.folder, signal, ontext: add,
+                accounts: this.accounts, provider, model, level, system: played?.system || SYSTEM, tools: [tool], file, onshorten: () => telling.tell({ status: { key: 'server.model.shortening' } }), cwd: this.texts.folder, signal, ontext: add,
                 history: fs.existsSync(file) ? [] : history,   // a chat of the old app has no session: it begins with what was said
                 prompt: played ? question : said
             });
         } finally { if (played) await fs.promises.rm(folder, { recursive: true, force: true }); }
+    }
+    /** The sessions of the chats, for the list of calls. */
+    talks() { return new Map(this.store.chats().map(({ id, title, book, options }) => { const { provider, model } = JSON.parse(options); return [this.sessionFile(id), { chat: id, label: title, bookId: book, provider, model }]; })); }
+    /** How full a chat is for the model it is held with, or for another one. */
+    fullness(chat, { provider, model } = chat.options) { return fullnessOf({ accounts: this.accounts, provider, model, file: this.sessionFile(chat.id), cwd: this.texts.folder }); }
+    /** Sums up the first part of a chat. Meanwhile nothing can be asked in it, and it can be stopped like an answer. */
+    async shorten(chat) {
+        const telling = new Telling(), { provider, model, level } = chat.options;
+        this.turns.set(chat.id, telling);
+        telling.tell({ status: { key: 'server.model.shortening' } });
+        try { await shorten({ accounts: this.accounts, provider, model, level, system: SYSTEM, file: this.sessionFile(chat.id), cwd: this.texts.folder, signal: telling.signal }); }
+        finally { this.turns.delete(chat.id); telling.end(); }
     }
     changed(turn) { return Boolean(this.store.db.prepare('SELECT 1 FROM undo WHERE turn = ?').get(turn)); }
     undo(turn) { return undo(this.store.db, turn); }

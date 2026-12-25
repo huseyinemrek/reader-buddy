@@ -109,6 +109,7 @@ const ROUTE_LIMITS = new Map([
     ['POST /api/books/:id/ocr', 'text-layer'],
     ['GET /api/books/:id/epub', 'epub'],
     ['POST /api/chats', 'ai'],
+    ['POST /api/chats/:id/shorten', 'ai'],
     ['POST /api/accounts/:id/login', 'ai_connect'],
     ['POST /api/accounts/:id/answer', 'ai_confirm'],
     ['GET /api/accounts', 'ai_accounts'],

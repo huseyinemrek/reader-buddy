@@ -69,6 +69,11 @@ if (args[0] === 'acp') {
                 }
             });
         }
+        if (msg.method === 'session/load') {
+            if (!fs.existsSync(path.join(home, '.gemini', 'antigravity-cli', 'brain', msg.params.sessionId))) return send({ jsonrpc: '2.0', id: msg.id, error: { message: 'unknown conversation' } });
+            send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { text: 'what was said before' } } } });
+            return send({ jsonrpc: '2.0', id: msg.id, result: {} });
+        }
         if (msg.method === 'session/set_config_option' || msg.method === 'session/set_model' || msg.method === 'session/close') {
             return send({ jsonrpc: '2.0', id: msg.id, result: {} });
         }
@@ -84,10 +89,10 @@ if (args[0] === 'acp') {
                     rl.on('line', wait);
                     send({ jsonrpc: '2.0', id: name, method: 'session/request_permission', params: { sessionId: 'sess-1', toolCall: { name }, options: [{ kind: 'allow_once', optionId: 'once' }] } });
                 });
-                const folder = path.join(home, '.gemini', 'antigravity-cli', 'brain', 'sess-1'), file = path.join(folder, 'a b.png');
+                const folder = path.join(home, '.gemini', 'antigravity-cli', 'brain', 'sess-1'), file = path.join(folder, text.includes('blue') ? 'blue.png' : 'a b.png');
                 const allowed = [await ask('run_command'), await ask('generate_image')].join(' ');
                 fs.mkdirSync(folder, { recursive: true });
-                fs.writeFileSync(file, allowed + (args.includes('--agent') ? ' agent' : ''));
+                fs.writeFileSync(file, allowed + (args.includes('--agent') ? ' agent' : '') + (text.includes('a green one') ? ' told' : ''));
                 const link = text.includes('elsewhere') ? 'file:///etc/x.png' : pathToFileURL(file).href;
                 send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { text: 'Here: ![x](' + link + ')' } } } });
                 return send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
@@ -192,6 +197,21 @@ test('Google AI Pro paints with its own image tool only, and only a picture of i
     t.after(async () => { await accounts.close(); fs.rmSync(home, { recursive: true, force: true }); });
     const asked = { accounts, provider: 'google-ai-pro', model: 'gemini-4-neon' };
     assert.equal((await paint(asked, draw => draw('a lamp'))).toString(), 'cancelled selected');
-    assert.equal(fs.existsSync(path.join(home, 'google-ai-pro', '.gemini', 'antigravity-cli', 'brain', 'sess-1')), false, 'nothing is left behind');
+
+    // The conversation stays, also when the reader signs out, and is gone on with; only when agy has lost it, it is told what was said.
+    const brain = path.join(home, 'google-ai-pro', '.gemini', 'antigravity-cli', 'brain'), kept = [], conversation = { id: 'sess-1', keep: id => kept.push(id) };
+    const link = async () => { const signing = accounts.login('google-ai-pro'); for await (const event of signing) if (event.asks) signing.answer('code'); };
+    const history = [{ role: 'user', content: [{ type: 'text', text: 'a green one' }], timestamp: 1 }];
+    const more = () => accounts.pro.paint({ conversation }, async draw => (await draw('a blue lamp', { history })).image.toString());
+    await accounts.logout('google-ai-pro');
+    assert.deepEqual(fs.readdirSync(path.join(brain, 'sess-1')), ['a b.png']);
+    await link();
+    assert.equal(await more(), 'cancelled selected');
+    assert.deepEqual(kept, []);
+    fs.rmSync(brain, { recursive: true });
+    assert.equal(await more(), 'cancelled selected told');
+    assert.deepEqual(kept, ['sess-1']);
+    fs.rmSync(brain, { recursive: true });
+    await assert.rejects(paint(asked, async draw => { await draw('a lamp'); await draw('a lamp again'); }), ModelTrouble, 'the picture of before is not a new one');
     await assert.rejects(paint(asked, draw => draw('elsewhere')), error => error instanceof ModelTrouble);
 });

@@ -192,3 +192,5 @@
 @media (prefers-reduced-motion: reduce) {
     #calls-log.is-running ::after { animation: none; }
 }
+
+.call-picture { display: block; max-width: min(100%, 420px); max-height: 60vh; margin-block: 12px; border-radius: 8px; }

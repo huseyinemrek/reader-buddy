@@ -15,7 +15,7 @@ import { Companion } from '../../ai/companion.mjs';
 import { WikiWork } from '../../ai/wiki/work.mjs';
 import { createVault } from '../../ai/vault/search.mjs';
 
-const ENGINE = 28;   // rises when books must be read anew
+const ENGINE = 29;   // rises when books must be read anew
 const HTML_BOOK_EXT = /\.(?:html|htm|htmlz|zip)$/iu;
 export const NO_COVER = '-';   // the reader took the cover away
 
@@ -32,6 +32,9 @@ export class Library {
         this.characters = new Characters({ store: this.store, texts: this.texts, wikis: this.wikis, work: this.work });
         this.companion = new Companion({ folder, store: this.store, texts: this.texts, characters: this.characters, accounts: this.accounts });
         this.calls = new Calls({ folder: path.join(folder, 'ai', 'calls'), accounts: this.accounts, store: this.store, texts: this.texts, database: path.join(folder, 'ink.db') });
+        this.calls.talks = { 'sessions/calls': this.calls.folder, 'sessions/chats': this.companion.sessions };
+        this.calls.chats = () => this.companion.talks();
+        this.accounts.calls = this.calls;   // whoever asks a model has the accounts, so nothing is asked unseen
         this.vault = createVault({ store: this.store, folder });
     }
     find(id) { const book = this.store.book(id); if (!book) throw new Refusal(404, 'server.noBook'); return book; }

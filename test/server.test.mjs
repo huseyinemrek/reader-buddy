@@ -67,14 +67,15 @@ test('what does not belong is refused', async t => {
     assert.equal((await call('GET', '/books')).json.length, 1);
 });
 
-test('ten readers asking for one picture at once all get it', async t => {
-    const { call, folder } = await startServer(t), { json: book } = await call('POST', '/books?name=x.pdf', PDF);
+test('a picture is asked for by its place on the page, so a book read anew gives the same one; ten readers at once all get it', async t => {
+    const { call, folder } = await startServer(t), { json: book } = await call('POST', '/books?name=x.pdf', PDF), picture = place => call('GET', `/books/${book.id}/pictures/${place}`);
+    const before = await picture('1-50,60,250.5,140');
+    assert.deepEqual([before.status, before.headers.get('content-type')], [200, 'image/jpeg']);
     await call('GET', `/books/${book.id}/content`);
-    const read = path.join(folder, 'read', fs.readdirSync(path.join(folder, 'read'))[0], 'document.json'), document = JSON.parse(fs.readFileSync(read, 'utf8'));
-    document.blocks.push({ id: 'b99', type: 'figure', page: 1, box: { x0: 50, y0: 60, x1: 250, y1: 140 } });
-    fs.writeFileSync(read, JSON.stringify(document));
-    const answers = await Promise.all(Array.from({ length: 10 }, () => call('GET', `/books/${book.id}/pictures/b99`)));
-    assert.deepEqual(answers.map(({ status }) => status), Array(10).fill(200));
+    fs.rmSync(path.join(folder, 'read'), { recursive: true });
+    const answers = await Promise.all(Array.from({ length: 10 }, () => picture('1-50,60,250.5,140')));
+    assert.ok(answers.every(({ status, bytes }) => status === 200 && bytes.equals(before.bytes)));
+    assert.deepEqual(await Promise.all(['9-50,60,250,140', '1-900,900,950,950', '1-250,60,50,140', '0-1,1,2,2', '1-1.2.3,1,2,2', 'b99', 'f12.otf'].map(async place => (await picture(place)).status)), Array(7).fill(404));
 });
 
 test('the library keeps its order, its shelves, what is to be read and its covers', async t => {

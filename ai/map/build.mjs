@@ -65,7 +65,7 @@ export function buildVersionMeta(graph, state = {}) {
 }
 
 /** Builds the library map using `book_notes`, `book_note_ties`, `book_themes`, `book_topics`, and `wiki_articles` already stored in SQLite. */
-export async function buildLibraryMap({ store, map, wikis, texts, fileOf = b => b.file, scopes, language, contextMode = 'stateless', fullRebuild = false, run, file, told, signal, getOptions, contextWindow }) {
+export async function buildLibraryMap({ store, map, wikis, texts, fileOf = b => b.file, scopes, language, contextMode = 'stateless', fullRebuild = false, run, told, signal, getOptions, contextWindow }) {
     const lang = normalizeLanguage(language), langCode = langCodeOf(lang);
     const targets = planTargets(store, scopes);
     const prevGraph = !fullRebuild ? map.loadGraph() : null;
@@ -173,7 +173,7 @@ export async function buildLibraryMap({ store, map, wikis, texts, fileOf = b => 
             prevGraph, documents, contentChangedIds, wikiChangedIds, language: lang, langCode, loadSources, addNote,
             seriesLimit: seriesLimitFor(contextWindow),
             reportSeries: ({ part, parts }) => { told?.({ done: part - 1, total: parts }); map.saveState({ progress: { stage: { key: 'server.stageSeries' }, completed: part - 1, total: parts, part, parts } }); },
-            run: cachedRun, file
+            run: cachedRun
         });
 
         // Replace links between duplicate copies with a single "same PDF twice" link.

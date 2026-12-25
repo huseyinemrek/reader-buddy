@@ -1,8 +1,8 @@
 // The longer work on the wikis of one reader: reading a book, writing pages, putting something right, drawing. One after the
 // other, in the background; whoever looks in is told how far it is.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { groupSeries, volumeOf } from '../../reader-core/order.js';
 import { BOOK_PAGE } from '../../reader-core/wiki/names.js';
 import { drawCharacter, drawEntry } from '../portraits.mjs';
@@ -26,7 +26,7 @@ Change only what the remark is about. Never invent: when the book gives no reaso
 
 export class WikiWork {
     jobs = []; running = null;
-    constructor({ store, texts, accounts, wikis, database, map }) { Object.assign(this, { store, texts, accounts, wikis, database, mapStore: map || openMap(store), calls: path.join(accounts.folder, 'calls') }); }
+    constructor({ store, texts, accounts, wikis, database, map }) { Object.assign(this, { store, texts, accounts, wikis, database, mapStore: map || openMap(store) }); }
 
     /** The volumes before a book in its series, in order. */
     earlier(book) {
@@ -80,9 +80,21 @@ export class WikiWork {
         this.running = null;
         void this.next();
     }
-    asker(job, more = {}) { return request => ask({ accounts: this.accounts, ...job.options, cwd: this.texts.folder, signal: job.stopper.signal, ...more, ...request }); }
+    /** What a question is for, as the list of calls shows it. */
+    aboutOf(job) { return { kind: job.kind, label: job.kind === 'map' ? '' : job.title || '', bookId: job.book || null, subject: job.subject, style: job.style, character: job.character?.id, session: job.talk?.call }; }
+    asker(job) { return request => ask({ accounts: this.accounts, ...job.options, about: this.aboutOf(job), talk: job.talk, cwd: this.texts.folder, signal: job.stopper.signal, ...request }); }
     /** The painter of the account that works, when it can paint. */
-    painter(job) { return this.accounts.providers[job.options.provider]?.paints ? work => paint({ accounts: this.accounts, ...job.options, signal: job.stopper.signal }, work) : null; }
+    painter(job) { return this.accounts.providers[job.options.provider]?.paints ? work => paint({ accounts: this.accounts, ...job.options, about: this.aboutOf(job), signal: job.stopper.signal }, work) : null; }
+    /** Changes the picture that `call` made as the reader wishes, in the same conversation. It does not wait for the other work. */
+    async redraw(call, wish, { character, looks } = {}) {
+        const job = { kind: call.kind, book: call.bookId, title: call.label, subject: call.subject, style: call.style, character, looks, wish, talk: { call: call.id }, options: { provider: call.provider, model: call.model }, stopper: new AbortController() };
+        this.bookOf(job);
+        let over = false, trouble = null;
+        const done = this[job.kind](job).catch(error => { trouble = error; if (!error.key) console.error(error); }).finally(() => { over = true; });
+        while (!over && !this.accounts.calls.running.has(call.id)) await Promise.race([done, pause(20)]);
+        if (over && trouble) throw trouble;
+        return { id: call.id };
+    }
     /** Hears how far a job is and reckons the time that is left from the time it took so far. */
     teller(job) {
         const began = Date.now();
@@ -94,8 +106,6 @@ export class WikiWork {
     }
     bookOf(job) { const book = this.store.book(job.book); if (!book) throw Object.assign(new Error('gone'), { key: 'server.bookLeft' }); return book; }
 
-    /** A new conversation that is kept for a while: what was asked and answered can be looked up in it. */
-    conversation() { fs.mkdirSync(this.calls, { recursive: true }); return path.join(this.calls, `${Date.now()}-${crypto.randomUUID()}.jsonl`); }
     /** What was noted in the volumes before a book; when it is too much, every volume gives up the same share. */
     earlierNotes(book) {
         const volumes = this.earlier(book).map(({ id, title }) => ({ title, wiki: this.wikis.of(id) })).filter(({ wiki }) => wiki).map(({ title, wiki }) => {
@@ -108,7 +118,7 @@ export class WikiWork {
     async read(job) {
         const book = this.bookOf(job), measured = await this.texts.measured(book), was = this.wikis.of(book.id);
         const wiki = !job.anew && was?.read_to ? was : this.wikis.begin({ book: book.id, kind: job.type, language: job.language, model: job.options.model });
-        await readBook({ wikis: this.wikis, wiki: { ...wiki, settled: Boolean(job.type) }, title: book.title, measured, earlier: this.earlierNotes(book), run: this.asker(job), conversation: () => this.conversation(), told: this.teller(job), signal: job.stopper.signal });
+        await readBook({ wikis: this.wikis, wiki: { ...wiki, settled: Boolean(job.type) }, title: book.title, measured, earlier: this.earlierNotes(book), run: this.asker(job), told: this.teller(job), signal: job.stopper.signal });
     }
     /** The volumes of the series a book belongs to that have a wiki in the same language, in order; a book by itself is its only one. */
     volumesOf(book) {
@@ -151,20 +161,20 @@ export class WikiWork {
         const book = this.bookOf(job), wiki = this.wikis.of(book.id);
         await this.texts.prepare(book.id);
         job.turn = job.id;
-        const tool = terminal({ ...this, turn: job.turn, signal: job.stopper.signal, ontell: ({ status }) => { if (status) job.status = status; } });
+        const tool = terminal({ ...this, talks: this.accounts.calls?.talks, turn: job.turn, signal: job.stopper.signal, ontell: ({ status }) => { if (status) job.status = status; } });
         const place = `The remark is about the wiki ${wiki.id} of "${book.title}" (B${book.number}, book id ${book.id}), written in ${wiki.language}.${job.subject ? ` On their screen is the entry with the name ${JSON.stringify(job.subject)}.` : ''}`;
         job.answer = await this.asker(job)({ system: MENDER, tools: [tool], prompt: `${place}\n\nTHE REMARK: ${job.text}` });
         this.wikis.addRemark({ wiki: wiki.id, text: job.text, answer: job.answer, turn: job.turn });
     }
-    async picture(job) { const book = this.bookOf(job); await drawEntry({ wikis: this.wikis, book, subject: job.subject, run: this.asker(job), paint: this.painter(job) }); }
-    async portrait(job) { await drawCharacter({ store: this.store, character: job.character, looks: job.looks, book: this.bookOf(job).title, run: this.asker(job), paint: job.style === 'image' ? this.painter(job) : null }); }
+    async picture(job) { const book = this.bookOf(job); await drawEntry({ wikis: this.wikis, book, subject: job.subject, wish: job.wish, run: this.asker(job), paint: job.style === 'svg' ? null : this.painter(job) }); }
+    async portrait(job) { await drawCharacter({ store: this.store, character: job.character, looks: job.looks, wish: job.wish, book: this.bookOf(job).title, run: this.asker(job), paint: job.style === 'image' ? this.painter(job) : null }); }
     async map(job) {
         const booksFolder = this.database ? path.join(path.dirname(this.database), 'books') : '';
         const fileOf = book => booksFolder ? path.join(booksFolder, book.file) : book.file;
         const result = await buildLibraryMap({
             store: this.store, map: this.mapStore, wikis: this.wikis, texts: this.texts, fileOf,
             scopes: job.scopes, language: job.language, contextMode: job.contextMode, fullRebuild: job.fullRebuild,
-            run: request => this.asker(job)(request), file: () => this.conversation(),
+            run: request => this.asker(job)(request),
             told: this.teller(job), signal: job.stopper.signal, getOptions: () => job.options
         });
         job.answer = result;

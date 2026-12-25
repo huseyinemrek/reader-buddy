@@ -111,6 +111,10 @@ export function TopBar({ current = '/', onAdd }) {
                                 </div>
                             </div>
                             <div className="library-account-links">
+                                <a href="/files">
+                                    <Icon name="folder" />
+                                    {t('files.title')}
+                                </a>
                                 <a href="/calls">
                                     <Icon name="terminal" />
                                     {t('calls.title')}

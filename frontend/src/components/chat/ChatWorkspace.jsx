@@ -221,6 +221,8 @@ export function ChatWorkspace({
                     disabled={session.running}
                     canSend={Boolean(modelValue && question.trim())}
                     characterMode={Boolean(selectedCharacter)}
+                    fullness={session.fullness}
+                    onShorten={session.shorten}
                 />
             </div>
         </section>

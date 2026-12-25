@@ -26,12 +26,17 @@ export function createReadingController() {
             return { json: await req.library.contentOf(book), revalidate: true };
         },
         getPicture: async req => {
-            const { id, picture } = req.params;
-            const book = req.library.find(id), target = book.format === 'pdf' && /^(?:b\d+|f\d+\.otf)$/u.test(picture) && await req.library.pdfOf(book);
-            if (target && picture.startsWith('f')) { if (!fs.existsSync(path.join(target, picture))) throw new Refusal(404, 'server.noFile'); return { file: path.join(target, picture) }; }   // a font of the book
-            const name = target && (fs.existsSync(path.join(target, `${picture}.jpeg`)) ? `${picture}.jpeg` : await req.library.converter.picture({ file: req.library.fileOf(book, { text: true }), folder: target, id: picture }));
-            if (!name) throw new Refusal(404, 'server.noPictureFound');
-            return { file: path.join(target, name) };
+            const { id, picture } = req.params, book = req.library.find(id);
+            const font = /^f[0-9a-f]+\.otf$/u.test(picture), place = /^(\d+)-(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(?:,(-?\d+))?$/u.exec(picture)?.slice(1).map(Number);
+            if (book.format !== 'pdf' || !(font || place?.[0])) throw new Refusal(404, 'server.noPictureFound');
+            if (font) {
+                const file = path.join(await req.library.pdfOf(book), picture);
+                if (!fs.existsSync(file)) throw new Refusal(404, 'server.noFile');
+                return { file, keep: true };
+            }
+            const [number, x0, y0, x1, y1, lying] = place, bytes = await req.library.converter.picture({ file: req.library.fileOf(book, { text: true }), number, box: { x0, y0, x1, y1 }, lying: lying || 0 });
+            if (!bytes) throw new Refusal(404, 'server.noPictureFound');
+            return { bytes: Buffer.from(bytes), type: 'image/jpeg', keep: true };
         },
         getFile: async req => {
             const rest = req.params[0];

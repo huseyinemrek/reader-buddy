@@ -23,6 +23,8 @@ if (!isMainThread) {
         }
         return kept.sheets.get(key);
     };
+    // Its address says where on which page a picture stands: it stays right when the book is read anew, also for a page opened before.
+    const pictureName = ({ page, box, lying }) => [`${page}-${Math.round(100 * box.x0) / 100}`, ...[box.y0, box.x1, box.y1].map(value => Math.round(100 * value) / 100), ...(lying ? [lying] : [])].join(',');
     const jobs = {
         async page({ file, number, width }) { const { sheet } = await drawn(file, number, width); return sheet.encode('jpeg', 85); },
         async part({ file, number, width, part }) {
@@ -30,14 +32,10 @@ if (!isMainThread) {
             return sheet.encode('jpeg', 88);
         },
         async words({ file, number }) { const pdf = await have(file), page = await pdf.getPage(number); try { return await wordsOf(pdf, page); } finally { page.cleanup(); } },
-        // A picture is cut when it is first looked at.
-        async picture({ file, folder, id }) {
-            const { blocks } = JSON.parse(await fs.readFile(path.join(folder, 'document.json'), 'utf8')), block = blocks.find(entry => entry.id === id && entry.type === 'figure');
-            if (!block) return null;
-            const { data } = await cut(await drawn(file, block.page, 2), block);
-            await fs.writeFile(path.join(folder, `${id}.part`), data);
-            await fs.rename(path.join(folder, `${id}.part`), path.join(folder, `${id}.jpeg`));
-            return `${id}.jpeg`;
+        async picture({ file, number, box, lying }) {
+            if (number > (await have(file)).numPages) return null;
+            const page = await drawn(file, number, 2), inside = { x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(page.box.x1, box.x1), y1: Math.min(page.box.y1, box.y1) };
+            return inside.x0 < inside.x1 && inside.y0 < inside.y1 ? (await cut(page, { box: inside, lying })).data : null;
         },
         async epub({ file, folder, target, id, title }) {
             const document = JSON.parse(await fs.readFile(path.join(folder, 'document.json'), 'utf8')), images = new Map();
@@ -50,7 +48,7 @@ if (!isMainThread) {
         async document({ file, folder, base }) {
             const { document, fonts } = await convertPdf(await fs.readFile(file), { figures: false }), part = `${folder}.part`;
             await fs.mkdir(part, { recursive: true });
-            const html = documentHtml(document.blocks, { usualSpace: document.measures.space, image: block => `${base}/${block.id}`, link: page => `#page-${page}` });
+            const html = documentHtml(document.blocks, { usualSpace: document.measures.space, image: block => `${base}/${pictureName(block)}`, link: page => `#page-${page}` });
             for (const { file: name, data } of fonts) await fs.writeFile(path.join(part, name), data);
             const { contents, measures, title, pages } = document, style = fontCss(fonts, { at: base, scope: '.document', chosen: ':root[data-font="book"] .document', rest: 'var(--font)' });
             await fs.writeFile(path.join(part, 'content.json'), JSON.stringify({ format: 'pdf', title, pages: pages.length, sizes: pages.map(({ width, height }) => [Math.round(width), Math.round(height)]), contents, measures, html, style }));

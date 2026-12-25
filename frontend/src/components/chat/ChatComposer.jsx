@@ -1,5 +1,6 @@
 // Question input box with active quote preview chip, Enter-to-send, and privacy notice.
 import { memo } from 'react';
+import { FullnessMeter } from './FullnessMeter.jsx';
 import { t } from '../../i18n/index.js';
 import { useLocale } from '../../hooks/useLocale.js';
 import { Icon } from '../layout/Icon.jsx';
@@ -13,7 +14,9 @@ export const ChatComposer = memo(function ChatComposer({
     onSubmit,
     disabled,
     canSend,
-    characterMode
+    characterMode,
+    fullness,
+    onShorten
 }) {
     useLocale();
     const preview = quote.length > 160 ? `${quote.slice(0, 160)}…` : quote;
@@ -52,6 +55,7 @@ export const ChatComposer = memo(function ChatComposer({
             />
             <div className="ai-row">
                 <small id="ai-sharing">{t('chatPanel.sharing')}</small>
+                {fullness && <FullnessMeter {...fullness} disabled={disabled} onShorten={onShorten} />}
                 <button type="submit" id="ai-send" disabled={disabled || !canSend}>
                     {t('chat.send')}
                 </button>

@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.js';
 import {
-    deleteChat, fetchAccounts, fetchChat, fetchChats, fetchLibraryBooks,
-    followChatTurn, stopChatTurn, streamChatTurn, undoChatTurn, useAccountNumber
+    deleteChat, fetchAccounts, fetchChat, fetchChats, fetchFullness, fetchLibraryBooks,
+    followChatTurn, shortenChat, stopChatTurn, streamChatTurn, undoChatTurn, useAccountNumber
 } from '../services/ai.js';
 import { toast } from '../../../reader-core/ui.js';
 import { consumeTurnStream, createStreamStore, DEFAULT_CHAT_OPTIONS, normalizeChatOptions, pickValidModel } from './chatStream.js';
@@ -18,6 +18,7 @@ export function useChatSession({ where, onChanged, onChatLoaded, onAnswerComplet
     const [view, setView] = useState('chat');
     const [running, setRunning] = useState(false);
     const [status, setStatus] = useState('');
+    const [fullness, setFullness] = useState(null);
     const [currentBook, setCurrentBook] = useState(null);
     const [locationLabel, setLocationLabel] = useState('');
     const [passage, setPassage] = useState('');
@@ -155,6 +156,26 @@ export function useChatSession({ where, onChanged, onChatLoaded, onAnswerComplet
         return { ok: result.begun && !result.failed, begun: result.begun };
     }, [abortStream, loadChats]);
 
+    // How full the chat is for the chosen model: asked again after every answer, and when another model is chosen.
+    const chatId = chat?.id, { provider, model } = options;
+    useEffect(() => {
+        if (running) return undefined;
+        let wanted = true;
+        if (!chatId || !provider || !model) setFullness(null);
+        else fetchFullness(chatId, { provider, model }).then(answer => { if (wanted) setFullness(answer.fullness); }, () => { if (wanted) setFullness(null); });
+        return () => { wanted = false; };
+    }, [chatId, provider, model, running]);
+
+    const shorten = useCallback(async () => {
+        const id = chatRef.current?.id;
+        if (!id || runningRef.current) return;
+        setRunning(true);
+        setStatus(t('server.model.shortening'));
+        try { await shortenChat(id); if (mountedRef.current) setStatus(t('chatPanel.shortened')); }
+        catch (error) { toast(error.message); if (mountedRef.current) setStatus(''); }
+        if (mountedRef.current) setRunning(false);
+    }, []);
+
     const beginNew = useCallback(() => {
         abortStream();
         streamStoreRef.current.reset();
@@ -263,6 +284,6 @@ export function useChatSession({ where, onChanged, onChatLoaded, onAnswerComplet
         streamStore: streamStoreRef.current, view, setView, running, status, setStatus,
         currentBook, locationLabel, passage, setPassage, setEditedPassage, quote, setQuote,
         refreshContext, loadAccountsAndChats, loadBooks, beginNew, openChat, removeChat,
-        stopTurn, undoTurn, switchAccount, sendQuestion
+        stopTurn, undoTurn, switchAccount, sendQuestion, fullness, shorten
     };
 }

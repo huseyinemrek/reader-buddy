@@ -1,5 +1,6 @@
 // The fonts a PDF carries, as fonts a page can be set with. PDF.js hands each over with its letters at places of its own
 // (`fontChar`); here they get the table (cmap) that says which letter is which.
+import { createHash } from 'node:crypto';
 
 /** The tables of a font file: [[name, bytes]]. */
 const tablesOf = data => Array.from({ length: data.readUInt16BE(4) }, (_, i) => { const at = 12 + 16 * i, from = data.readUInt32BE(at + 8); return [data.toString('latin1', at, at + 4), data.subarray(from, from + data.readUInt32BE(at + 12))]; });
@@ -79,7 +80,7 @@ export function fontsOf(blocks, used) {
             if (!part) continue;
             if (!families.has(title)) families.set(title, families.size);
             for (const code of part.codes) have.add(code);
-            made.push({ family: families.get(title), main, file: `f${made.length}.otf`, italic, bold, mono, letters: part.codes, data: part.data });
+            made.push({ family: families.get(title), main, file: `f${createHash('sha256').update(part.data).digest('hex').slice(0, 16)}.otf`, italic, bold, mono, letters: part.codes, data: part.data });
         }
     }
     const there = new Set(made.map(({ family }) => family));

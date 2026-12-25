@@ -1,4 +1,5 @@
 // The wikis: what a model's answer is made of, reading a book into entries, writing pages, mending, and talking with a character.
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -104,7 +105,7 @@ test('a book is read into a wiki, goes on where it stopped, gets a page, is mend
     const image = (await sheet.encode('webp')).toString('base64');
     accounts.providers[writer.provider].paints = true;
     runtime.complete = async (_, { messages }, { onPayload, onProviderStreamEvent }) => {
-        painted.push({ content: messages[0].content, tool: onPayload({}).tools[0] });
+        painted.push({ content: messages.at(-1).content, before: JSON.stringify(messages.slice(0, -1)), tool: onPayload({}).tools[0] });
         onProviderStreamEvent({ type: 'response.output_item.done', item: { type: 'image_generation_call', ...(painted.length === 5 ? { error: { code: 'moderation_blocked' } } : { result: image }) } });
         return { content: [], stopReason: 'stop' };
     };
@@ -118,6 +119,30 @@ test('a book is read into a wiki, goes on where it stopped, gets a page, is mend
     assert.equal((await loadImage((await call('GET', `/books/${book.id}/wiki/pictures/lampman`)).bytes)).width, 300);
     await call('POST', `/books/${book.id}/wiki/pictures/lampman`, writer);
     assert.match((await settled()).at(-1).error, /reddetti|refused/u);
+
+    // Whatever was asked stands in the list of calls: the reading, the chat with a character, the drawings, the one that was refused.
+    const { calls } = (await call('GET', '/calls')).json, of = kind => calls.filter(entry => entry.kind === kind);
+    assert.deepEqual(['read', 'chat', 'portrait', 'picture'].filter(kind => !of(kind).length), []);
+    assert.deepEqual([of('chat').length, of('chat')[0].turns, of('chat')[0].status], [1, undefined, 'done']);
+    assert.ok(of('picture').some(({ status }) => status === 'failed'));
+    assert.ok(of('read').every(({ label, bookId, status }) => label && bookId === book.id && status === 'done'), JSON.stringify(of('read')));
+    const talk = (await call('GET', `/calls/${of('chat')[0].id}`)).bytes.toString();
+    assert.match(talk, /Good evening/u); assert.match(talk, /cat books/u);
+    // The reader does not like a picture and says so in its session: the one that is there is changed, in the same call.
+    const wish = ({ style: wanted, words }) => call('POST', `/calls/${of('portrait').find(({ style, status }) => style === wanted && status === 'done').id}/ask`, { text: words });
+    const before = painted.length, begun = await wish({ style: 'image', words: 'Give the lamp a blue light' });
+    assert.equal(begun.status, 202);
+    const ended = async id => { for (let i = 0; i < 100; i += 1) { const found = (await call('GET', '/calls')).json.calls.find(entry => entry.id === id); if (found.status !== 'running') return found; await new Promise(done => setTimeout(done, 20)); } };
+    assert.equal((await ended(begun.json.id)).status, 'done');
+    assert.deepEqual(painted.slice(before).map(({ content }) => content.length), [2, 2, 2], 'the first of the three starts from the picture that is there');
+    assert.match(painted[before].content[0].text, /blue light/u);
+    assert.match(painted[before].before, /Draw one square picture/u, 'what was said before goes along');
+    assert.equal(fs.readdirSync(accounts.calls.folder).filter(name => name.startsWith(begun.json.id + '-')).length, 6, 'the pictures of before stay beside their session');
+    let heard = '';
+    model.setResponses([context => { heard = JSON.stringify(context.messages); return say('<svg viewBox="0 0 9 9"><g id="mouth-closed"/><g id="mouth-open"/><g id="eyes-closed"/><circle r="1"/></svg>')(context); }]);
+    assert.equal((await ended((await wish({ style: 'svg', words: 'A round lamp' })).json.id)).status, 'done');
+    assert.match(heard, /Draw the portrait[\s\S]*A round lamp/u);
+    assert.match((await call('GET', `/characters/${person.id}/svg/idle`)).bytes.toString(), /circle/u);
 });
 
 test('what models have been seen to get wrong does no harm', () => {

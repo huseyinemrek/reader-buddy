@@ -1,4 +1,4 @@
-// Background model calls kept as Pi session files: live observation, follow-up questions, and 30d / 300 MB cleanup.
+// Background model calls kept as Pi session files: live observation, and follow-up questions. They stay until the reader deletes the book or the chat.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -13,10 +13,6 @@ const { createAgentSession, SessionManager, SettingsManager } = await import('@e
 const { Type } = await import('typebox');
 
 export const MARK = 'reader-call';
-const DAY = 24 * 60 * 60 * 1000;
-const KEPT_DAYS = 30;
-const KEPT_BYTES = 300 * 1024 ** 2;
-const LISTED = 300;
 const EDGE_BYTES = 8192;
 const TELL_EVERY = 150;
 const SHOWN = ['user', 'assistant', 'toolResult'];
@@ -36,7 +32,7 @@ function turnOf({ role, content, timestamp, toolName, isError, stopReason, error
         ...((isError || stopReason === 'error') && { failed: errorMessage || true })
     };
 }
-const turnsOf = entries => entries.filter(({ type, message }) => type === 'message' && SHOWN.includes(message?.role)).map(({ message }) => turnOf(message));
+const turnsOf = entries => entries.flatMap(({ type, message, summary, timestamp }) => (type === 'compaction' ? [{ role: 'summary', at: Date.parse(timestamp), text: summary, thinking: '' }] : type === 'message' && SHOWN.includes(message?.role) ? [turnOf(message)] : []));
 
 function factsOf(entries) {
     const head = entries.find(({ type }) => type === 'session');
@@ -45,19 +41,36 @@ function factsOf(entries) {
     return {
         id: head.id, at: Date.parse(last?.timestamp || head.timestamp) || Date.now(),
         label: entries.find(({ type }) => type === 'session_info')?.name || '',
-        ...marks[0]?.data, status: 'cut', ...(last?.data?.status && last.data)
+        marked: marks.length > 0, ...marks[0]?.data, conversation: marks.findLast(({ data }) => data?.conversation)?.data.conversation, status: 'cut', ...(last?.data?.status && last.data)
     };
 }
 
 export class Calls {
-    running = new Map(); known = new Map(); lastSwept = 0;
+    /** The folders of the sessions as a model sees them in its terminal: name -> folder. */
+    talks = {};
+    /** The chats keep their sessions themselves: file -> { chat, label, bookId, provider, model }. */
+    chats = () => new Map();
+    running = new Map(); known = new Map();
     constructor({ folder, accounts = null, store = null, texts = null, database = null } = {}) {
         Object.assign(this, { folder, accounts, store, texts, database });
         fs.mkdirSync(folder, { recursive: true });
     }
-    async files() { return (await fsp.readdir(this.folder).catch(() => [])).filter(name => name.endsWith('.jsonl')).map(name => path.join(this.folder, name)); }
+    async files() { return [...await this.ownFiles(), ...[...this.chats().keys()].filter(file => fs.existsSync(file))]; }
+    /** What the list says of a file. A chat has the name it has now, and one from before there was this list has no mark. */
+    told(file, facts) {
+        const chat = this.chats().get(file);
+        return facts && { ...chat, ...facts, id: idOf(file), ...(chat && { kind: 'chat', label: chat.label, bookId: chat.bookId, chat: chat.chat, ...(!facts.marked && { status: 'done' }) }) };
+    }
+    async ownFiles() { return (await fsp.readdir(this.folder).catch(() => [])).filter(name => name.endsWith('.jsonl')).map(name => path.join(this.folder, name)); }
     async fileOf(id) { return (await this.files()).find(file => idOf(file) === id) || null; }
-    async removeFile(file) { await fsp.rm(file, { force: true }); this.known.delete(file); }
+    async removeFile(file) { for (const name of [path.basename(file), ...this.pictures(idOf(file))]) await fsp.rm(path.join(this.folder, name), { force: true }); this.known.delete(file); }
+
+    /** Every picture that was ever made stays beside its session, also when another one has taken its place in the book. */
+    pictures = id => fs.readdirSync(this.folder).filter(name => name.startsWith(`${id}-`));
+    async keepPicture(id, image) {
+        const type = image.subarray(8, 12).toString() === 'WEBP' ? 'webp' : image[0] === 0x89 ? 'png' : 'jpg';
+        await fsp.writeFile(path.join(this.folder, `${id}-${this.pictures(id).length + 1}.${type}`), image);
+    }
 
     async glance(file) {
         if (this.known.has(file)) return this.known.get(file);
@@ -84,22 +97,22 @@ export class Calls {
         return names;
     }
 
-    async begin({ label, session, recall = null, ...about } = {}) {
+    async begin({ label, session, file: own = null, recall = null, ...about } = {}) {
         const name = typeof label === 'string' ? label.replace(/^\[|\]$/gu, '').trim() : '';
-        if (!name && !session) {
+        if (!name && !about.kind && !session && !own) {
             const manager = SessionManager.inMemory(this.folder);
             recall?.(manager);
             return { id: null, manager, observe() {}, end() {} };
         }
-        const file = session ? await this.fileOf(session) : null;
+        const file = session ? await this.fileOf(session) : own;
         if (session && !file) throw new Refusal(404, 'server.noCall');
         const manager = file ? SessionManager.open(file, this.folder, this.folder) : SessionManager.create(this.folder, this.folder);
-        if (!file) manager.appendSessionInfo(name);
-        manager.appendCustomEntry(MARK, file ? { again: true } : { ...about, ...(recall && { rebuilt: true }) });
+        if (!file && name) manager.appendSessionInfo(name);
+        manager.appendCustomEntry(MARK, session ? { again: true } : { ...about, ...(recall && { rebuilt: true }) });
         if (!file) recall?.(manager);
         const by = { provider: about.provider, model: about.model }, started = Date.now(), usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
         const entries = [manager.getHeader(), ...manager.getEntries()];
-        const call = { ...factsOf(entries), ...by, status: 'running', since: started, usage, turns: turnsOf(entries) };
+        const call = { ...this.told(manager.getSessionFile(), factsOf(entries)), ...by, status: 'running', since: started, usage, turns: turnsOf(entries) };
         this.running.set(call.id, call);
         const calls = this;
         return {
@@ -116,7 +129,6 @@ export class Calls {
                 Object.assign(call, done, { at: Date.now() });
                 calls.known.delete(manager.getSessionFile());
                 calls.running.delete(call.id);
-                void calls.sweep().catch(() => {});
             }
         };
     }
@@ -131,24 +143,27 @@ export class Calls {
         let failure = null;
         try {
             return await work(async (prompt, ask) => {
+                const history = call.manager.buildSessionContext().messages;
                 sayTurn('user', prompt);
-                const answer = await ask();
+                const answer = await ask(history);
                 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, ...answer.usage };
+                if (answer.image) await this.keepPicture(call.id, answer.image);
                 sayTurn('assistant', answer.text, { api: about.provider, provider: about.provider, model: about.model, usage, stopReason: 'stop' });
                 return answer;
-            });
+            }, { id: call.call.conversation, keep: conversation => call.manager.appendCustomEntry(MARK, { conversation }) });
         } catch (error) { failure = error; throw error; }
         finally { call.end({ error: failure, stopped: Boolean(failure && signal?.aborted) }); }
     }
 
     async list() {
         const names = await this.modelNames();
-        const live = [...this.running.values()].sort((a, b) => b.since - a.since).map(shown), kept = [];
+        const found = new Map();
         for (const file of await this.files()) {
-            const facts = !this.running.has(idOf(file)) && await this.glance(file).catch(() => null);
-            if (facts) kept.push(facts);
+            const live = this.running.get(idOf(file)), facts = live ? shown(live) : this.told(file, await this.glance(file).catch(() => null));
+            if (facts) found.set(facts.id, facts);
         }
-        return [...live, ...kept.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1))].slice(0, LISTED).map(item => ({ ...item, modelName: names.get(`${item.provider}/${item.model}`) || item.model }));
+        for (const live of this.running.values()) found.set(live.id, shown(live));   // (one that has just begun has no file yet)
+        return [...found.values()].sort((a, b) => (b.status === 'running') - (a.status === 'running') || b.at - a.at || (a.id < b.id ? 1 : -1)).map(item => ({ ...item, modelName: names.get(`${item.provider}/${item.model}`) || item.model }));
     }
 
     async open(id) {
@@ -157,7 +172,7 @@ export class Calls {
         if (this.running.has(id)) return addName(this.running.get(id));
         const file = await this.fileOf(id);
         if (!file) return null;
-        const entries = linesOf(await fsp.readFile(file, 'utf8')), facts = factsOf(entries);
+        const entries = linesOf(await fsp.readFile(file, 'utf8')), facts = this.told(file, factsOf(entries));
         return facts ? addName({ ...facts, turns: turnsOf(entries) }) : null;
     }
 
@@ -197,11 +212,11 @@ export class Calls {
 
         const call = await this.begin({ session: id, provider: existing.provider, model: model.id, tools: existing.tools });
         const tools = existing.tools && this.texts && this.database ? [{
-            name: 'bash', label: 'bash', description: 'Runs a bash command in /library with books/ and guide.md.',
+            name: 'bash', label: 'bash', description: 'Runs a bash command in /library with books/, sessions/ and guide.md.',
             parameters: Type.Object({ command: Type.String() }),
             execute: async (_, { command }, stopped) => {
                 const files = { 'guide.md': guide({ db: this.store.db, books: this.store.books(), names: this.store.books().map(entry => this.texts.name(entry)) }) };
-                const { text: out } = await runCommand({ command, folder: this.texts.folder, database: this.database, turn: call.id, files, signal: AbortSignal.any([signal, stopped].filter(Boolean)) });
+                const { text: out } = await runCommand({ command, folder: this.texts.folder, talks: this.talks, database: this.database, turn: call.id, files, signal: AbortSignal.any([signal, stopped].filter(Boolean)) });
                 return { content: [{ type: 'text', text: out }], details: {} };
             }
         }] : [];
@@ -230,20 +245,8 @@ export class Calls {
         return { id: call.id };
     }
 
+    /** Takes away the calls of a book; a chat about it stays. */
     async forgetBook(bookId) {
-        for (const file of await this.files()) if ((await this.glance(file).catch(() => null))?.bookId === bookId) await this.removeFile(file);
-    }
-
-    /** Deletes files older than 30 days and the oldest ones exceeding 300 MB; runs at most once per day unless forced. */
-    async sweep(now = Date.now(), { force = false, maxDays = KEPT_DAYS, maxBytes = KEPT_BYTES } = {}) {
-        if (!force && now - this.lastSwept < DAY) return 0;
-        this.lastSwept = now;
-        const stats = await Promise.all((await this.files()).map(async file => ({ file, stat: await fsp.stat(file).catch(() => null) })));
-        let bytes = 0, removed = 0;
-        for (const { file, stat } of stats.filter(({ stat }) => stat).sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs)) {
-            bytes += stat.size;
-            if (!this.running.has(idOf(file)) && (now - stat.mtimeMs > maxDays * DAY || bytes > maxBytes)) { await this.removeFile(file); removed++; }
-        }
-        return removed;
+        for (const file of await this.ownFiles()) if ((await this.glance(file).catch(() => null))?.bookId === bookId) await this.removeFile(file);
     }
 }

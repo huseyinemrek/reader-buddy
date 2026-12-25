@@ -17,7 +17,7 @@ export function CallTurnItem({ turn, modelName }) {
             <time>{turn.at ? formatClock(turn.at, locale(), true) : ''}</time>
             <div className="call-said">
                 <span className="call-who">
-                    {answer ? modelName : turn.role === 'tool' ? turn.tool : t('calls.question')}
+                    {answer ? modelName : turn.role === 'tool' ? turn.tool : t(turn.role === 'summary' ? 'calls.summary' : 'calls.question')}
                 </span>
                 <div className="call-thinking">{(turn.thinking || '').trim()}</div>
                 <div className="call-text">

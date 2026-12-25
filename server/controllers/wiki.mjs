@@ -121,9 +121,10 @@ export function createWikiController() {
         startPicture: async req => {
             const book = req.library.find(req.params.id);
             current(req.library.wikis, book);
+            const options = await writer(req.library, await body(req)), title = req.library.wikis.page(book.id, req.params.subject)?.title || req.params.subject;
             return begun(req.library.work, req, req.library.work.add({
-                kind: 'picture', book: book.id, title: book.title,
-                subject: req.params.subject, options: await writer(req.library, await body(req))
+                kind: 'picture', style: req.library.accounts.providers[options.provider].paints ? 'image' : 'svg',
+                book: book.id, title, subject: req.params.subject, options
             }));
         },
         deletePicture: req => {

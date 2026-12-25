@@ -313,7 +313,7 @@ function remapPrevious(prevGraph, documents, contentChanged, wikiChanged) {
 }
 
 /** Runs incremental synthesis when few books changed, otherwise full synthesis; then aligns editions and follows series. */
-export async function synthesizeMap({ prevGraph, documents, contentChangedIds = new Set(), wikiChangedIds = new Set(), language = 'Türkçe', langCode = 'tr', loadSources, addNote, seriesLimit, reportSeries, run, file }) {
+export async function synthesizeMap({ prevGraph, documents, contentChangedIds = new Set(), wikiChangedIds = new Set(), language = 'Türkçe', langCode = 'tr', loadSources, addNote, seriesLimit, reportSeries, run }) {
     const lang = normalizeLanguage(language);
     let calls = 0;
     const countedRun = (req, meta) => { calls += 1; return run(req, meta); };
@@ -375,7 +375,7 @@ export async function synthesizeMap({ prevGraph, documents, contentChangedIds = 
 
     const changedIds = new Set([...contentChangedIds, ...wikiChangedIds, ...documents.map(d => d.id).filter(id => !prevIds.has(id))]);
     await alignEditions({ documents, graph, previous: prevGraph?.editionPairs || [], changedIds, loadSources, addNote, run: countedRun, language: lang });
-    const seriesMissing = await followSeries({ documents, graph, changedIds, limit: seriesLimit, language: lang, report: reportSeries, run: countedRun, file });
+    const seriesMissing = await followSeries({ documents, graph, changedIds, limit: seriesLimit, language: lang, report: reportSeries, run: countedRun });
     if (calls && ['noop', 'prune'].includes(graph.mode)) graph.mode = 'incremental';
 
     if (graph.mode === 'full' || graph.courses) {

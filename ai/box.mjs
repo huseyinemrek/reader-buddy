@@ -1,5 +1,5 @@
 // One shell command of a model, in a process of its own (sandbox.mjs starts it with Node's permission model, so that it
-// reaches the book texts and the library's database and no other file). just-bash brings the commands: no program of this
+// reaches the book texts, the sessions and the library's database and no other file). just-bash brings the commands: no program of this
 // computer runs. The model has all of the reader's data: `sql` reads and changes it, and `curl` and `web` reach the internet.
 import { DatabaseSync } from 'node:sqlite';
 import { watch } from './undo.mjs';
@@ -8,7 +8,7 @@ const MEMORY = 64 * 1024 * 1024;
 
 let input = '';
 for await (const part of process.stdin) input += part;
-const { shell: address, command, folder, database, turn, files, seconds } = JSON.parse(input);
+const { shell: address, command, folder, talks, database, turn, files, seconds } = JSON.parse(input);
 // (Named by its address: looking the package up would read folders this process may not see.)
 const { Bash, InMemoryFs, MountableFs, OverlayFs, defineCommand } = await import(address);
 
@@ -46,7 +46,7 @@ const web = defineCommand('web', async (args, { exec, cwd }) => {
 });
 
 const disk = new MountableFs({ base: new InMemoryFs({ '/tmp/.keep': '', ...Object.fromEntries(Object.entries(files).map(([name, text]) => [`/library/${name}`, text])) }) });
-disk.mount('/library/books', new OverlayFs({ root: folder, mountPoint: '/', maxMemoryBytes: MEMORY }));
+for (const [name, root] of Object.entries({ books: folder, ...talks })) disk.mount(`/library/${name}`, new OverlayFs({ root, mountPoint: '/', maxMemoryBytes: MEMORY }));
 const shell = new Bash({ fs: disk, cwd: '/library', customCommands: [sql, web], network: { dangerouslyAllowFullInternetAccess: true, denyPrivateRanges: true }, executionLimits: { maxExecutionTimeMs: seconds * 1000, maxFileSystemBytes: MEMORY } });
 const { stdout, stderr, exitCode } = await shell.exec(command);
 process.stdout.write(JSON.stringify({ stdout, stderr, exitCode, changed: Boolean(db?.prepare('SELECT 1 FROM undo WHERE turn = ?').get(turn)) }));

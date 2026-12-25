@@ -9,7 +9,7 @@ import { Calls, MARK } from '../ai/calls.mjs';
 import { createCallsController } from '../server/controllers/calls.mjs';
 import { fauxAccounts } from './helpers.mjs';
 
-test('Calls records named sessions, detects cut files, streams follow, asks follow-up, and sweeps old/large files', async t => {
+test('Calls records named sessions, detects cut files, streams follow, and asks follow-up', async t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-calls-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const { accounts, model } = await fauxAccounts(t);
@@ -65,15 +65,9 @@ test('Calls records named sessions, detects cut files, streams follow, asks foll
     const cutOpened = await calls.open('cut-id');
     assert.equal(cutOpened.status, 'cut');
 
-    // Sweep removes files older than 30 days and keeps newest within byte limit.
-    const oldTime = new Date(Date.now() - 35 * 86_400_000);
-    fs.utimesSync(cutFile, oldTime, oldTime);
-    assert.equal(await calls.sweep(Date.now(), { force: true }), 1);
-    assert.equal(await calls.open('cut-id'), null);
-
-    // forgetBook deletes book calls.
+    // Forgetting a book deletes book calls.
     await calls.forgetBook('b1');
-    assert.equal((await calls.list()).length, 0);
+    assert.deepEqual((await calls.list()).map(({ id }) => id), ['cut-id']);
 });
 
 test('callsController validates inputs and returns expected responses', async t => {

@@ -91,7 +91,7 @@ function parseSeriesAnswer(answer) {
     return { links: links.filter(l => l.why), threads, open };
 }
 
-async function followOne({ series, documents, graph, run, file, limit, language, report }) {
+async function followOne({ series, documents, graph, run, limit, language, report }) {
     const order = new Map(series.books.map(m => [m.book, m.order]));
     const at = new Map();
     const volumes = series.books.map(({ book, order: vol }) => ({ volume: vol, title: documents[book].title, passages: volumePassages(documents[book], book, at) })).filter(v => v.passages.length);
@@ -112,7 +112,7 @@ async function followOne({ series, documents, graph, run, file, limit, language,
     for (const [i, part] of parts.entries()) {
         report?.({ series: series.name, part: i + 1, parts: parts.length });
         const last = i === parts.length - 1;
-        const conv = file?.();
+        const talk = {};
         const payload = {
             series: series.name,
             passages: part.flatMap(v => v.passages),
@@ -120,11 +120,11 @@ async function followOne({ series, documents, graph, run, file, limit, language,
             known: known.concat([...links.values()].filter(Boolean).map(({ from, to }) => [from, to])),
             threads: [...threads].map(([id, { title, summary, refs }]) => ({ id, title, summary, refs }))
         };
-        const firstRaw = await run({ system: MAP_SYSTEM, file: conv, prompt: seriesPrompt({ payload, last, language }) }, { label: `series-${series.name}-${i + 1}` });
+        const firstRaw = await run({ system: MAP_SYSTEM, talk, prompt: seriesPrompt({ payload, last, language }) }, { label: `series-${series.name}-${i + 1}` });
         const first = parseSeriesAnswer(firstRaw);
         let extra = { links: [], threads: [], open: [] };
         if (first.links.length || first.threads.length) {
-            const moreRaw = await run({ system: MAP_SYSTEM, file: conv, prompt: SERIES_MORE_PROMPT }, { label: `series-more-${series.name}-${i + 1}` }).catch(() => '');
+            const moreRaw = await run({ system: MAP_SYSTEM, talk, prompt: SERIES_MORE_PROMPT }, { label: `series-more-${series.name}-${i + 1}` }).catch(() => '');
             extra = parseSeriesAnswer(moreRaw);
         }
         read.push(...payload.passages.map(([id]) => id));
@@ -185,12 +185,12 @@ async function followOne({ series, documents, graph, run, file, limit, language,
     return complete;
 }
 
-export async function followSeries({ documents, graph, changedIds = new Set(), limit = FALLBACK_LIMIT, language = 'Türkçe', report, run, file }) {
+export async function followSeries({ documents, graph, changedIds = new Set(), limit = FALLBACK_LIMIT, language = 'Türkçe', report, run }) {
     const missing = [];
     for (const series of graph.series || []) {
         const books = (series.books || []).filter(({ book }) => documents[book] && !documents[book].duplicateOf);
         if (books.length < 2 || (graph.mode !== 'full' && !books.some(({ book }) => changedIds.has(documents[book].id)))) continue;
-        if (!await followOne({ series: { ...series, books }, documents, graph, run, file, limit, language, report })) missing.push(series.name);
+        if (!await followOne({ series: { ...series, books }, documents, graph, run, limit, language, report })) missing.push(series.name);
     }
     return missing;
 }

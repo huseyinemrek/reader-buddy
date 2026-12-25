@@ -199,6 +199,7 @@ export class AcpClient {
         } catch (error) { await this.stop(); throw error; }
     }
     newSession(params, signal) { return this.rpc.request('session/new', params, { signal, timeoutMs: CONTROL_TIMEOUT_MS }); }
+    loadSession(params, signal) { return this.rpc.request('session/load', params, { signal, timeoutMs: CONTROL_TIMEOUT_MS }); }
     setConfigOption(sessionId, configId, value, signal) { return this.rpc.request('session/set_config_option', { sessionId, configId, value }, { signal, timeoutMs: CONTROL_TIMEOUT_MS }); }
     setModel(sessionId, modelId, signal) { return this.rpc.request('session/set_model', { sessionId, modelId }, { signal, timeoutMs: CONTROL_TIMEOUT_MS }); }
     prompt(params, signal) { return this.rpc.request('session/prompt', params, { signal }); }

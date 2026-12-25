@@ -135,17 +135,17 @@ function stretchFrom(lines, from) {
 }
 
 /**
- * Reads on in `wiki` until the book ends. `run({ system, prompt, file })` asks the model, `file` being the conversation it stays in; `told({ done, total })` hears how far it is, in lines.
+ * Reads on in `wiki` until the book ends. `run({ system, prompt, talk })` asks the model, `talk` holding the conversation it stays in; `told({ done, total })` hears how far it is, in lines.
  * `wikis` is server/wikis.mjs, `measured` the book's text with its places.
  */
-export async function readBook({ wikis, wiki, title, measured, earlier, run, conversation, told, signal }) {
+export async function readBook({ wikis, wiki, title, measured, earlier, run, told, signal }) {
     const { lines } = measured;
     let from = wiki.read_to || 1, kind = wiki.kind, tries = 0;
     while (from <= lines.length) {
         signal.throwIfAborted();
         told({ done: from - 1, total: lines.length });
         const to = stretchFrom(lines, from), shown = lines.slice(from - 1, to).map((line, i) => line && `[${from + i}] ${line}`).filter(Boolean).join('\n');
-        const file = conversation(), answer = await run({ system: EDITOR, file, prompt: readingPrompt({ title, language: wiki.language, kind: wiki.settled || from > 1 ? kind : null, lines: shown, entries: wikis.titles(wiki.id), earlier }) });
+        const talk = {}, answer = await run({ system: EDITOR, talk, prompt: readingPrompt({ title, language: wiki.language, kind: wiki.settled || from > 1 ? kind : null, lines: shown, entries: wikis.titles(wiki.id), earlier }) });
         const found = readEntries(answer, { lines, from, to });
         // An answer that broke off is used, and the reading goes on behind the last line it rests on.
         // A long stretch that gives nothing is asked for once more; a short one, such as an index at the end, may hold nothing.
@@ -156,7 +156,7 @@ export async function readBook({ wikis, wiki, title, measured, earlier, run, con
         if (from === 1 && !wiki.settled && found.kind) kind = found.kind;
         wikis.addReading(wiki.id, found, measured.placeOf, { kind, readTo: next > lines.length ? null : next });
         const missed = next > from && !signal.aborted ? missedNames(lines.slice(from - 1, next - 1).join('\n'), wikis.articles(wiki.id).map(({ title: own, names }) => ({ title: own, names: (names || '').split('; ') }))) : [];
-        if (missed.length) wikis.addReading(wiki.id, { ...readEntries(await run({ system: EDITOR, file, prompt: missedPrompt(missed) }), { lines, from, to }), notes: [], themes: [], topics: [] }, measured.placeOf, { kind, readTo: next > lines.length ? null : next });
+        if (missed.length) wikis.addReading(wiki.id, { ...readEntries(await run({ system: EDITOR, talk, prompt: missedPrompt(missed) }), { lines, from, to }), notes: [], themes: [], topics: [] }, measured.placeOf, { kind, readTo: next > lines.length ? null : next });
         from = next;
     }
     told({ done: lines.length, total: lines.length });

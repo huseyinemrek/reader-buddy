@@ -10,6 +10,9 @@ import { Icon } from '../components/layout/Icon.jsx';
 import { TopBar } from '../components/layout/TopBar.jsx';
 
 const LIST_EVERY = 4000;
+const named = call => nameOfCall(call, kind => t(`calls.kinds.${kind}`));
+/** The picture a call made, as it stands now. */
+const pictureOf = ({ kind, bookId, subject, character, style, at }) => (kind === 'picture' ? `/api/books/${bookId}/wiki/pictures/${encodeURIComponent(subject)}?v=${at}` : kind === 'portrait' && character ? `/api/characters/${character}/${style}/idle?v=${at}` : null);
 const clock = at => formatClock(at, locale());
 const formatDuration = ms => {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -180,7 +183,7 @@ export function CallsPage() {
 
     const wanted = useMemo(() => {
         const words = fold(filter).split(/\s+/u).filter(Boolean);
-        return calls.filter(c => words.every(w => fold(`${c.label} ${c.modelName}`).includes(w)));
+        return calls.filter(c => words.every(w => fold(`${Object.values(named(c)).join(' ')} ${c.modelName}`).includes(w)));
     }, [calls, filter]);
 
     const grouped = useMemo(() => {
@@ -219,7 +222,7 @@ export function CallsPage() {
     const lastTurn = turns.at(-1);
     const answering = lastTurn?.role === 'assistant';
     const watchedRunning = isCallRunning(watched);
-    const watchedMeta = watched ? nameOfCall(watched) : { name: '', book: '' };
+    const watchedMeta = watched ? named(watched) : { name: '', book: '' };
 
     let endText = '';
     if (watched) {
@@ -264,7 +267,7 @@ export function CallsPage() {
                                 <h2 className="calls-day">{day}</h2>
                                 <ul>
                                     {list.map(call => {
-                                        const { name, book } = nameOfCall(call);
+                                        const { name, book } = named(call);
                                         const active = isCallRunning(call);
                                         return (
                                             <li key={call.id}>
@@ -283,7 +286,7 @@ export function CallsPage() {
                                                     <span className="call-when">{active ? '' : clock(call.at)}</span>
                                                     <span className="call-book">{book || call.modelName || ''}</span>
                                                     <span className="call-state" data-status={call.status}>
-                                                        {['running', 'done'].includes(call.status) ? took(call) : t(`calls.${call.status}`)}
+                                                        {call.status === 'done' && call.ms === undefined ? '' : ['running', 'done'].includes(call.status) ? took(call) : t(`calls.${call.status}`)}
                                                     </span>
                                                 </button>
                                             </li>
@@ -331,6 +334,7 @@ export function CallsPage() {
                         {turns.map((turn, idx) => turn && (
                             <CallTurnItem key={idx} turn={turn} modelName={watched?.modelName || ''} />
                         ))}
+                        {watched?.status === 'done' && pictureOf(watched) && <img className="call-picture" src={pictureOf(watched)} alt={watched.label} />}
                         <p id="calls-end" role="status" className={watched?.status === 'failed' ? 'is-failed' : ''}>
                             {endText}
                         </p>
@@ -349,8 +353,8 @@ export function CallsPage() {
                             id="calls-question"
                             rows={1}
                             maxLength={8000}
-                            placeholder={t('calls.askLabel')}
-                            aria-label={t('calls.askLabel')}
+                            placeholder={t(watched && pictureOf(watched) ? 'calls.askPicture' : 'calls.askLabel')}
+                            aria-label={t(watched && pictureOf(watched) ? 'calls.askPicture' : 'calls.askLabel')}
                             aria-describedby="calls-form-note"
                             value={question}
                             onChange={event => setQuestion(event.target.value)}
@@ -365,7 +369,7 @@ export function CallsPage() {
                             {t('calls.ask')}
                         </button>
                         <p id="calls-form-note" role="status" className={askProblem ? 'is-failed' : ''}>
-                            {askProblem || t(watchedRunning ? 'calls.askLater' : 'calls.askNote')}
+                            {askProblem || t(watchedRunning ? 'calls.askLater' : watched && pictureOf(watched) ? 'calls.askPictureNote' : 'calls.askNote')}
                         </p>
                     </form>
                 </section>

@@ -11,6 +11,7 @@ import { attachModelMenu } from './components/chat/ModelMenu.jsx';
 import { UploadQueue } from './components/library/UploadQueue.jsx';
 import { AdminPage } from './pages/AdminPage.jsx';
 import { CallsPage } from './pages/CallsPage.jsx';
+import { FilesPage } from './pages/FilesPage.jsx';
 import { LibraryPage } from './pages/LibraryPage.jsx';
 import { NotesPage } from './pages/NotesPage.jsx';
 import { ReaderPage } from './pages/ReaderPage.jsx';
@@ -112,6 +113,9 @@ export function App() {
             break;
         case 'calls':
             page = <CallsPage />;
+            break;
+        case 'files':
+            page = <FilesPage />;
             break;
         case 'admin':
             page = <AdminPage />;

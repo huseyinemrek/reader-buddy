@@ -29,7 +29,7 @@ export function shorten(text, head = HEAD, tail = TAIL) {
 
 function runBox(request, signal) {
     return new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, ['--permission', ...[BOX, UNDO, MODULES, request.folder, `${request.database}*`].map(place => `--allow-fs-read=${place}`), `--allow-fs-write=${request.database}*`, `--max-old-space-size=${HEAP_MB}`, '--no-warnings', BOX],
+        const child = spawn(process.execPath, ['--permission', ...[BOX, UNDO, MODULES, request.folder, ...Object.values(request.talks), `${request.database}*`].map(place => `--allow-fs-read=${place}`), `--allow-fs-write=${request.database}*`, `--max-old-space-size=${HEAP_MB}`, '--no-warnings', BOX],
             { stdio: ['pipe', 'pipe', 'ignore'], env: {}, signal, killSignal: 'SIGKILL', timeout: (SECONDS + 2) * 1000 });   // none of the server's settings or keys
         try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch { /* It has already ended. */ }
         let out = '';
@@ -42,12 +42,12 @@ function runBox(request, signal) {
 }
 
 /**
- * Runs `command` in /library, where books/ is `folder`, `files` (name -> text) lie beside it, and `sql` works on `database`.
+ * Runs `command` in /library, where books/ is `folder`, `talks` (name -> folder) are the sessions with models, `files` (name -> text) lie beside it, and `sql` works on `database`.
  * Gives { text, changed }: what a model is told, and whether anything has been changed under `turn` (undo.mjs puts it back).
  */
-export async function runCommand({ command, folder, database, turn, files = {}, signal }) {
+export async function runCommand({ command, folder, talks = {}, database, turn, files = {}, signal }) {
     const text = String(command || '').trim();
     if (!text || text.length > LONGEST_COMMAND) return { text: `A command has 1 to ${LONGEST_COMMAND} letters.`, changed: false };
-    const { stdout, stderr, exitCode, changed = false } = await inTurn(() => runBox({ command: text, folder: fs.realpathSync(folder), database: fs.realpathSync(database), turn, files }, signal));
+    const { stdout, stderr, exitCode, changed = false } = await inTurn(() => runBox({ command: text, folder: fs.realpathSync(folder), talks: Object.fromEntries(Object.entries(talks).map(([name, place]) => [name, fs.realpathSync(place)])), database: fs.realpathSync(database), turn, files }, signal));
     return { text: [shorten(stdout.trimEnd()), shorten(stderr.trim(), 2000, 500), exitCode > 1 ? `[exit code ${exitCode}]` : ''].filter(Boolean).join('\n') || '(no output)', changed };
 }

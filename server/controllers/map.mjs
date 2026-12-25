@@ -129,7 +129,7 @@ export function createMapController() {
             const kinds = await classifyLibrary({
                 store: library.store, map, texts: library.texts, fileOf: b => library.fileOf(b),
                 web: wanted.web === true, retry: Array.isArray(wanted.retry) ? wanted.retry : [], signal: req.gone,
-                run: request => ask({ accounts: library.accounts, ...options, cwd: library.texts.folder, signal: req.gone, ...request })
+                run: request => ask({ accounts: library.accounts, ...options, about: { kind: 'kinds' }, cwd: library.texts.folder, signal: req.gone, ...request })
             }).catch(error => {
                 if (error.key) throw new Refusal(error.status || (error instanceof ModelTrouble && error.reason === 'quota' ? 429 : 422), error.key, error.params);
                 throw error;
@@ -274,7 +274,7 @@ export function createMapController() {
             try {
                 const result = await generateVisualMap({
                     graph, bookIds, cutoffs, language: wanted.language || graph.language, langCode: languageOf(req),
-                    run: request => ask({ accounts: library.accounts, ...options, cwd: library.texts.folder, signal: req.gone, ...request })
+                    run: request => ask({ accounts: library.accounts, ...options, about: { kind: 'visual' }, cwd: library.texts.folder, signal: req.gone, ...request })
                 });
                 return { json: result };
             } catch (error) {

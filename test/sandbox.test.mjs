@@ -28,6 +28,14 @@ test('a model searches and counts across the books', { concurrency: true }, asyn
     await run('rm books/*');
     assert.equal(fs.readdirSync(folder).length, 2, 'the texts are copies; the shell writes in memory');
 });
+test('it reads the sessions with models, and cannot change them', { concurrency: true }, async t => {
+    const { root, run } = library(t), talks = { 'sessions/calls': path.join(root, 'calls') };
+    fs.mkdirSync(talks['sessions/calls']); fs.writeFileSync(path.join(root, 'calls', 'one.jsonl'), 'a blue lamp');
+    assert.equal(await run('grep -r blue sessions; ls', { talks }), 'sessions/calls/one.jsonl:a blue lamp\nbooks\nguide.md\nsessions');
+    await run('rm -r sessions/calls/one.jsonl', { talks });
+    assert.deepEqual(fs.readdirSync(talks['sessions/calls']), ['one.jsonl']);
+    assert.doesNotMatch(await run('cat sessions/calls/../../secret.txt sessions/secret.txt', { talks }), /^key/u);
+});
 test('it reads and changes all the data, and a whole turn is undone', { concurrency: true }, async t => {
     const { store, run, tell } = library(t), before = everything(store);
     assert.equal(JSON.parse(await run(`sql "SELECT title FROM books WHERE shelf = 'Klasik' ORDER BY title"`))[1].title, 'Emma');

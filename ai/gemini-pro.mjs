@@ -17,9 +17,17 @@ export { PROVIDER_ID, PROVIDER_NAME, makeModel, FALLBACK_MODELS, findAgy, isolat
 const COALESCE_MS = 35, MAX_REFUSALS = 2, MODEL_TTL_MS = 5 * 60_000, STATUS_TTL_MS = 60_000;
 const NO_TOOL_REPLY = 'The tool you called is not available here and did not run. Do not call it again. Go on without it and give the whole answer now.';
 
-/** The last picture an answer links to, if it lies in the folder of its own conversation. */
-function pictureIn(answer, folder) {
-    return [...answer.matchAll(/file:\/\/\/[^\s)<>"']+\.(?:png|jpe?g|webp)/giu)].map(([url]) => fileURLToPath(url)).findLast(file => path.resolve(file).startsWith(folder + path.sep));
+/** What agy keeps of its conversations. */
+const TALKS = ['conversations', 'conversation_summaries.db', 'brain', 'annotations', 'implicit', 'media_cas'];
+async function carryTalks(from, to) {
+    const [old, now] = [from, to].map(home => path.join(home, '.gemini', 'antigravity-cli'));
+    await fsp.mkdir(now, { recursive: true, mode: 0o700 });
+    for (const name of TALKS) if (fs.existsSync(path.join(old, name))) { await fsp.rm(path.join(now, name), { recursive: true, force: true }); await fsp.rename(path.join(old, name), path.join(now, name)); }
+}
+
+/** The last picture an answer links to that lies in the folder of its own conversation and is not one of `before`: an answer may name those too. */
+function pictureIn(answer, folder, before) {
+    return [...answer.matchAll(/file:\/\/\/[^\s)<>"']+\.(?:png|jpe?g|webp)/giu)].map(([url]) => fileURLToPath(url)).findLast(file => path.resolve(file).startsWith(folder + path.sep) && !before.has(path.basename(file)));
 }
 
 /** Creates the Google AI Pro provider bound to `folder` (`agy` home, `linked` marker, and ACP runtime). */
@@ -213,6 +221,7 @@ export function createGeminiPro({ folder, command, authCommand, clientFactory } 
             try {
                 await fsp.rename(staging, home);
                 await fsp.writeFile(marker, identity, { mode: 0o600 });
+                if (hadOld) await carryTalks(backup, home);
                 if (hadOld) await fsp.rm(backup, { recursive: true, force: true }).catch(() => {});
             } catch (error) {
                 if (hadOld && !fs.existsSync(home)) await fsp.rename(backup, home).catch(() => {});
@@ -225,7 +234,10 @@ export function createGeminiPro({ folder, command, authCommand, clientFactory } 
 
     async function logout() {
         await shutdown(); statusCache = null; modelCache = null; models = FALLBACK_MODELS;
-        await fsp.rm(home, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+        if (!fs.existsSync(home)) return;
+        const left = `${home}.left-${randomUUID()}`;
+        await fsp.rename(home, left);
+        try { await carryTalks(left, home); } finally { await fsp.rm(left, { recursive: true, force: true, maxRetries: 3 }); }
     }
 
     async function discoverModels({ signal } = {}) {
@@ -244,8 +256,11 @@ export function createGeminiPro({ folder, command, authCommand, clientFactory } 
         return models;
     }
 
-    /** One conversation with agy's own image tool, and with no other of its tools; it remembers the pictures of before. */
-    async function paint({ signal } = {}, work) {
+    /**
+     * One conversation with agy's own image tool, and with no other of its tools; it remembers the pictures of before.
+     * It is never deleted: `conversation.id` goes on with an earlier one, `conversation.keep(id)` hears which one it is.
+     */
+    async function paint({ signal, conversation = {} } = {}, work) {
         const cwd = await fsp.mkdtemp(path.join(os.tmpdir(), 'ink-paint-')), painter = new AcpClient({ cwd, home, command, ownTools: true });
         let session = null, answer = '';
         painter.onPermission = ({ toolCall, options = [] }) => {
@@ -256,18 +271,27 @@ export function createGeminiPro({ folder, command, authCommand, clientFactory } 
         const folder = () => path.join(home, '.gemini', 'antigravity-cli', 'brain', session);
         try {
             await painter.start(signal);
-            session = (await painter.newSession({ cwd, mcpServers: [] }, signal)).sessionId;
-            return await work(async prompt => {
+            const again = conversation.id && await painter.loadSession({ sessionId: conversation.id, cwd, mcpServers: [] }, signal).catch(error => { signal?.throwIfAborted(); console.warn('[agy]', error.message); });
+            session = again ? conversation.id : (await painter.newSession({ cwd, mcpServers: [] }, signal)).sessionId;
+            if (!again) conversation.keep?.(session);
+            const made = new Set();
+            let told = Boolean(again);
+            return await work(async (prompt, { change, history = [] } = {}) => {
                 answer = '';
-                await painter.prompt({ sessionId: session, prompt: [{ type: 'text', text: `Use your image generation tool once for the picture described here, then stop.\n${prompt}` }] }, AbortSignal.any([AbortSignal.timeout(240_000), ...(signal ? [signal] : [])]));
-                const file = pictureIn(answer, folder());
+                const shown = change && !made.has(change) ? [{ type: 'image', data: change.toString('base64'), mimeType: 'image/webp' }] : [];   // a picture of another conversation
+                const before = new Set(await fsp.readdir(folder()).catch(() => [])), earlier = !told && handoffContext(history, history.length);   // (when agy has lost the conversation)
+                told = true;
+                await painter.prompt({ sessionId: session, prompt: [...(earlier ? [{ type: 'text', text: earlier }] : []), { type: 'text', text: `Use your image generation tool once for the picture described here, then stop.\n${prompt}` }, ...shown] }, AbortSignal.any([AbortSignal.timeout(240_000), ...(signal ? [signal] : [])]));
+                const file = pictureIn(answer, folder(), before);
                 if (!file) throw answer.trim() ? new Error(answer.trim()) : new ModelTrouble('noDrawing', {});
-                return fsp.readFile(file);
+                const image = await fsp.readFile(file);
+                made.add(image);
+                return { image, text: answer.replace(/!?\[([^\]]*)\]\(\s*<?file:[^)]*\)|<?file:\/\/\/\S+/giu, '$1').trim() };   // where the file lay is nobody's business
             });
         } finally {
             if (session && painter.alive) await painter.closeSession(session);
             await painter.stop();
-            for (const left of [cwd, session && folder()]) if (left) await fsp.rm(left, { recursive: true, force: true, maxRetries: 3 });
+            await fsp.rm(cwd, { recursive: true, force: true, maxRetries: 3 });
         }
     }
 

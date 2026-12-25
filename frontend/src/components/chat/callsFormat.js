@@ -42,7 +42,9 @@ export function answerLines(text) {
     return rest ? [...lines, ...plainLines(rest)] : lines;
 }
 
-export function nameOfCall({ label = '' }) {
+/** `kinds(kind)` gives the word for what a call was for; older ones say it in their label. */
+export function nameOfCall({ label = '', kind }, kinds) {
+    if (kind) return { name: kinds(kind), book: label };
     const at = label.lastIndexOf(' · ');
     return at < 0 ? { name: label, book: '' } : { name: label.slice(at + 3), book: label.slice(0, at) };
 }

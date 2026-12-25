@@ -15,6 +15,7 @@ export function h(tag, attributes = {}, ...children) {
 
 export const PATHS = {
     back: 'M15 5l-7 7 7 7', list: 'M4 6h16M4 12h16M4 18h10', search: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500L20 20', look: 'M4 19l5-13h1l5 13M6 14h7M17 10v9M14 13h6',
+    folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', file: 'M6 3h8l4 4v14H6zM14 3v4h4', download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
     page: 'M4 5h7v14H4zM14 5h6M14 9h6M14 13h6M14 17h4', mark: 'M7 4h10v16l-5-4-5 4z', note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 9h8M8 12h5', close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01',
     add: 'M12 5v14M5 12h14', next: 'M9 5l7 7-7 7', down: 'M12 4v11M7 11l5 5 5-5M5 20h14', grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', rows: 'M4 6h16M4 12h16M4 18h16',
     undo: 'M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3', up: 'M5 15l7-7 7 7', under: 'M5 9l7 7 7-7', scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8M12 9v7', minus: 'M5 12h14',

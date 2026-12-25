@@ -47,7 +47,7 @@ export function createChatsController() {
             await accounts.logout(provider(accounts, req.params.id), Number(req.query.number) || undefined);
             return { json: {} };
         },
-        listChats: req => ({ json: req.library.store.chats() }),
+        listChats: req => ({ json: req.library.store.chats().map(({ options, ...chat }) => chat) }),
         getChat: req => ({ json: show(req.library.store, req.library.companion, find(req.library.store, req.params.id)) }),
         deleteChat: async req => {
             const { store, companion } = req.library;
@@ -81,6 +81,17 @@ export function createChatsController() {
         followTurn: req => {
             find(req.library.store, req.params.id);
             return { telling: req.library.companion.turns.get(req.params.id) || [] };
+        },
+        fullness: async req => {
+            const { store, companion } = req.library, { provider: id, model } = req.query, chat = find(store, req.params.id);
+            return { json: { fullness: await companion.fullness(chat, id && model ? { provider: provider(companion.accounts, id), model } : chat.options) } };
+        },
+        shorten: async req => {
+            const { store, companion } = req.library, chat = find(store, req.params.id);
+            if (companion.turns.has(chat.id)) throw new Refusal(409, 'server.chatBusy');
+            try { await companion.shorten(chat); }
+            catch (error) { if (error.key) throw new Refusal(error.reason === 'shortEnough' ? 409 : 502, error.key, error.params); if (!/Durduruldu/u.test(error.message)) throw error; }
+            return { json: { fullness: await companion.fullness(chat) } };
         },
         stopTurn: req => {
             req.library.companion.turns.get(req.params.id)?.stop();

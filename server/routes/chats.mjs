@@ -35,6 +35,12 @@ export function createChatsRouter({ controller, limits }) {
         .get(handle(controller.followTurn))
         .delete(handle(controller.stopTurn))
         .all(methodNotAllowed);
+    router.route('/api/chats/:id/fullness')
+        .get(handle(controller.fullness))
+        .all(methodNotAllowed);
+    router.route('/api/chats/:id/shorten')
+        .post(limit('POST', '/api/chats/:id/shorten'), handle(controller.shorten))
+        .all(methodNotAllowed);
     router.route('/api/undo/:turn')
         .post(handle(controller.undo))
         .all(methodNotAllowed);
