@@ -21,10 +21,10 @@ export const NO_COVER = '-';   // the reader took the cover away
 
 export class Library {
     working = new Map(); epubs = new Map();
-    /** `converter` and `ocr` are the server's; `accounts` stand in for the reader's own ones in tests. */
-    constructor({ folder, converter, ocr, accounts }) {
+    /** `reader` is whose library it is; `converter` and `ocr` are the server's; `accounts` stand in for the reader's own ones in tests. */
+    constructor({ reader, folder, converter, ocr, accounts }) {
         for (const name of ['books', 'covers', 'read']) fs.mkdirSync(path.join(folder, name), { recursive: true });
-        Object.assign(this, { folder, converter, ocr, store: openStore(folder), ownsAccounts: !accounts });
+        Object.assign(this, { reader, folder, converter, ocr, store: openStore(folder), ownsAccounts: !accounts });
         this.texts = new BookTexts({ folder: path.join(folder, `texts-${ENGINE}`), store: this.store, contentOf: book => this.contentOf(book) });
         this.accounts = accounts || new Accounts(path.join(folder, 'ai'));
         this.wikis = openWikis(this.store);
@@ -38,7 +38,7 @@ export class Library {
     /** A file of a book: its own one, or the one with the text that was made. */
     fileOf(book, { text = false } = {}) { return path.join(this.folder, 'books', text && book.text_file || book.file); }
     /** A book as the page is given it. */
-    show = ({ file, text_file, number, ...book }) => ({ ...book, cover: book.cover !== NO_COVER && (book.cover || book.format === 'pdf') ? `/api/books/${book.id}/cover?v=${encodeURIComponent(book.cover || '')}` : null, text: Boolean(text_file) || undefined, making: ['waiting', 'working'].includes(this.ocr.status(this.ocrKey(book.id))?.state) || undefined });
+    show = ({ file, text_file, number, ...book }) => ({ ...book, cover: book.cover !== NO_COVER && (book.cover || book.format === 'pdf') ? `/api/books/${book.id}/cover?v=${encodeURIComponent(book.cover || '')}` : null, text: Boolean(text_file) || undefined, making: ['waiting', 'working'].includes(this.ocr.status(this.reader, book.id)?.state) || undefined });
     async epubOf(book) {
         let entry = this.epubs.get(book.id);
         this.epubs.delete(book.id);
@@ -98,12 +98,10 @@ export class Library {
         if (book.cover && book.cover !== NO_COVER) await fs.promises.rm(path.join(this.folder, 'covers', book.cover), { force: true });
     }
     close() {
-        for (const { id } of this.store.books()) this.ocr.cancel(this.ocrKey(id));
         for (const turn of this.companion.turns.values()) turn.stop();
         this.work.stopAll();
         this.vault?.close();
         if (this.ownsAccounts) Promise.resolve(this.accounts?.close?.()).catch(() => {});
         this.store.db.close();
     }
-    ocrKey(id) { return `${this.folder} ${id}`; }
 }

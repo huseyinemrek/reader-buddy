@@ -1,17 +1,12 @@
 // PDF "Text" popover button with OCR status polling and download/action items.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/index.js';
-import { STAGES } from '../../../../reader-core/ocr.js';
+import { progressOf } from '../../../../reader-core/ocr.js';
 import { toast } from '../../../../reader-core/ui.js';
 import { fetchOcrStatus, startOcr, stopOcr } from '../../services/books.js';
 import { Icon } from '../layout/Icon.jsx';
 
 const isJobRunning = job => ['waiting', 'working'].includes(job?.state);
-const formatProgress = job => (
-    job.state === 'waiting'
-        ? t('textLayer.jobQueued')
-        : `${t(STAGES[job.stage] || 'textLayer.stageOther')}${job.total ? ` · ${job.done} / ${job.total}` : ''}`
-);
 
 export function TextMenu({ book, onReady }) {
     const [openState, setOpenState] = useState(false);
@@ -96,7 +91,7 @@ export function TextMenu({ book, onReady }) {
         menuRef.current?.hidePopover();
         try {
             if (action === 'stop') await stopOcr(book.id);
-            else await startOcr(book.id, { pages: null });
+            else await startOcr(book.id, { pages: null, place: action });
             void watch();
         } catch (error) {
             toast(t('textLayer.startFailed', { error: error.message }));
@@ -106,7 +101,7 @@ export function TextMenu({ book, onReady }) {
     const activeJob = isJobRunning(jobInfo);
     const buttonState = activeJob ? 'running' : jobInfo?.state === 'failed' ? 'failed' : '';
     const buttonTitle = activeJob
-        ? t('textLayer.making', { job: formatProgress(jobInfo) })
+        ? t('textLayer.making', { job: progressOf(jobInfo) })
         : jobInfo?.state === 'failed'
             ? t('textLayer.makeFailed', { error: jobInfo.error })
             : t('textLayer.menuTitle');
@@ -167,7 +162,7 @@ export function TextMenu({ book, onReady }) {
                             <Icon name="external" />{t('textLayer.openSource')}
                         </a>
                         {isJobRunning(ocrState.job) && (
-                            <p className="book-text-note">{formatProgress(ocrState.job)}</p>
+                            <p className="book-text-note">{progressOf(ocrState.job)}</p>
                         )}
                         {isJobRunning(ocrState.job) && (
                             <button type="button" role="menuitem" onClick={() => void runAction('stop')}>
@@ -177,12 +172,17 @@ export function TextMenu({ book, onReady }) {
                         {ocrState.job?.state === 'failed' && (
                             <p className="book-text-note">{t('textLayer.makeFailed', { error: ocrState.job.error })}</p>
                         )}
-                        {!isJobRunning(ocrState.job) && !ocrState.installed && (
+                        {!isJobRunning(ocrState.job) && !ocrState.installed && !ocrState.home && (
                             <p className="book-text-note">{t('pdfPanel.notInstalled')}</p>
                         )}
                         {!isJobRunning(ocrState.job) && ocrState.installed && (
-                            <button type="button" role="menuitem" title={t('textLayer.hintPage')} onClick={() => void runAction('start')}>
+                            <button type="button" role="menuitem" title={t('textLayer.hintPage')} onClick={() => void runAction('here')}>
                                 <Icon name="page" />{t('settings.startTextLayer')}
+                            </button>
+                        )}
+                        {!isJobRunning(ocrState.job) && ocrState.home && (
+                            <button type="button" role="menuitem" title={ocrState.home.ready ? undefined : t('pdfPanel.placeHomeOff')} onClick={() => void runAction('home')}>
+                                <Icon name="page" />{t('textLayer.startHome')}
                             </button>
                         )}
                     </>

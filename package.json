@@ -9,7 +9,8 @@
   "scripts": {
     "convert": "node document/cli.mjs",
     "test": "node --test test/*.test.mjs",
-    "start": "node server/index.mjs",
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "worker": "node --env-file-if-exists=.env worker/home.mjs",
     "build": "npm --prefix frontend run build"
   },
   "dependencies": {

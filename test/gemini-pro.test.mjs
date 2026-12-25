@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Accounts } from '../ai/accounts.mjs';
 import { extractLoginUrl, parseIdentity, turnsOfPrompt } from '../ai/gemini-pro.mjs';
+import { paint } from '../ai/painting.mjs';
 import { ask, ModelTrouble } from '../ai/session.mjs';
 
 const { Type } = await import('typebox');
@@ -19,6 +20,7 @@ function makeFakeAgy(t, behavior = {}) {
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { pathToFileURL } from 'node:url';
 
 const state = JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8'));
 const args = process.argv.slice(2);
@@ -74,6 +76,20 @@ if (args[0] === 'acp') {
             const text = (msg.params?.prompt || []).map(b => b.text || '').join('');
             if (text.includes('Quota mode')) {
                 send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { text: 'Quota reached. Try again later.' } } } });
+                return send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+            }
+            if (text.includes('image generation tool')) {
+                const ask = name => new Promise(resolve => {
+                    const wait = l => { const r = JSON.parse(l); if (r.id === name) { rl.off('line', wait); resolve(r.result.outcome.outcome); } };
+                    rl.on('line', wait);
+                    send({ jsonrpc: '2.0', id: name, method: 'session/request_permission', params: { sessionId: 'sess-1', toolCall: { name }, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+                });
+                const folder = path.join(home, '.gemini', 'antigravity-cli', 'brain', 'sess-1'), file = path.join(folder, 'a b.png');
+                const allowed = [await ask('run_command'), await ask('generate_image')].join(' ');
+                fs.mkdirSync(folder, { recursive: true });
+                fs.writeFileSync(file, allowed + (args.includes('--agent') ? ' agent' : ''));
+                const link = text.includes('elsewhere') ? 'file:///etc/x.png' : pathToFileURL(file).href;
+                send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { text: 'Here: ![x](' + link + ')' } } } });
                 return send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
             }
             if (text.includes('Use tool') && bridge) {
@@ -169,4 +185,13 @@ test('Google AI Pro login preserves previous link on failure and answers through
 
     await accounts.logout('google-ai-pro');
     assert.equal((await accounts.list()).find(a => a.id === 'google-ai-pro').linked, false);
+});
+
+test('Google AI Pro paints with its own image tool only, and only a picture of its own conversation counts', async t => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-pro-')), { command } = makeFakeAgy(t), accounts = new Accounts(home, { pro: { command, authCommand: command } });
+    t.after(async () => { await accounts.close(); fs.rmSync(home, { recursive: true, force: true }); });
+    const asked = { accounts, provider: 'google-ai-pro', model: 'gemini-4-neon' };
+    assert.equal((await paint(asked, draw => draw('a lamp'))).toString(), 'cancelled selected');
+    assert.equal(fs.existsSync(path.join(home, 'google-ai-pro', '.gemini', 'antigravity-cli', 'brain', 'sess-1')), false, 'nothing is left behind');
+    await assert.rejects(paint(asked, draw => draw('elsewhere')), error => error instanceof ModelTrouble);
 });

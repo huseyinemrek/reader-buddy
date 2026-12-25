@@ -2,6 +2,7 @@
 // Every visible text of the React shell, reader-core and the server's messages is here; en.js has the same keys.
 
 const tr = {
+    brand: 'Ink Reader',
     common: {
         close: 'Kapat',
         cancel: 'İptal',
@@ -764,6 +765,8 @@ const tr = {
         }
     },
     textLayer: {
+        startHome: 'Metni bilgisayarımda üret',
+        waitingForHome: 'bilgisayarın bekleniyor',
         stageExtract: 'sayfalar inceleniyor',
         stageLayout: 'düzen çıkarılıyor',
         stagePage: 'sayfa okunuyor',
@@ -789,7 +792,11 @@ const tr = {
         makeFailed: 'Metin üretilemedi: {error}',
     },
     pdfPanel: {
-        notInstalled: 'Bu sunucuda metin üretilemiyor: Tesseract veya OCR ortamı (npm run ocr:setup) kurulu değil.',
+        where: 'Nerede okunsun',
+        placeHere: 'Bu sunucuda',
+        placeHome: 'Bilgisayarımda',
+        placeHomeOff: 'Bilgisayarımda (şu an bağlı değil, bağlanınca başlar)',
+        notInstalled: 'Bu sunucuda metin üretilemiyor: okuma ortamı (Python) kurulu değil.',
         badRange: '1–{total} arasında geçerli bir sayfa aralığı seçin.',
         clearConfirm: 'Bu PDF için üretilen bütün metin, metinli PDF ve ondan yapılan EPUB silinsin mi? Kaynak PDF kalır.',
         cleared: 'Metin katmanı silindi.',
@@ -839,6 +846,7 @@ const tr = {
     },
     server: {
         model: {
+            pictureRefused: '{name} bu görseli çizmeyi reddetti. Yeniden dener ya da başka bir model seçebilirsin.',
             noDrawing: 'Model işe yarar bir çizim vermedi. Yeniden deneyebilirsin.',
             accountsFull: 'Bir şirketten en çok {count} hesap bağlanabilir. Önce birini kaldır.',
             noAccount: 'Bu hesap bağlı değil.',
@@ -886,6 +894,7 @@ const tr = {
         busy: 'Sunucu şu an çok meşgul; biraz sonra yeniden deneyin.',
         tooMany: 'Çok sık istek gönderildi; biraz sonra yeniden deneyin.',
         noCharacter: 'Karakter bulunamadı.',
+        noImages: 'Bu hesap resim üretemiyor. ChatGPT ya da Google AI Pro hesabı seç.',
         noDrawing: 'Bu biçimde çizim yok.',
         badScope: 'Geçersiz bağlam kapsamı.',
         noChat: 'Sohbet bulunamadı.',
@@ -997,6 +1006,8 @@ const tr = {
         accountFull: 'Hesabın depolama sınırına ulaşıldı (en çok {size}).',
         corruptFile: 'Dosya bozuk ya da adındaki türden değil.',
         noCover: 'Bu kitabın kapağı yok.',
+        leaseLost: 'Bu kitap artık bu bilgisayarda değil.',
+        noWorker: 'Bilgisayar işçisi bu sunucuda yapılandırılmamış.',
         badOcrRequest: 'Metin çıkarma isteği hatalı.',
         ocrAlreadyRunning: 'Bu kitabın metni zaten çıkarılıyor.',
         badPagePart: 'Sayfanın bu parçası çizilemez.',
@@ -1129,6 +1140,7 @@ const tr = {
         readArrows: 'Okları izleyerek oku:'
     },
     atlas: {
+        classifyReview: 'Türleri ve belirsiz kalan kitapları kontrol et. Ardından “{action}” düğmesine bas.',
         wikiEntries: 'Wiki maddeleri',
         looseBook: 'Bağımsız kitap',
         looseBooks: 'Bağımsız kitaplar',

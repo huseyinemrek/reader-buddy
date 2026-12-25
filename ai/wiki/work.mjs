@@ -6,6 +6,7 @@ import path from 'node:path';
 import { groupSeries, volumeOf } from '../../reader-core/order.js';
 import { BOOK_PAGE } from '../../reader-core/wiki/names.js';
 import { drawCharacter, drawEntry } from '../portraits.mjs';
+import { paint } from '../painting.mjs';
 import { ask, ModelTrouble } from '../session.mjs';
 import { terminal } from '../tool.mjs';
 import { writeBookPage, writePages } from './pages.mjs';
@@ -34,7 +35,7 @@ export class WikiWork {
     }
     /** Adds a job: { kind, book, options: { provider, model, level }, … }. The same one is not added twice. */
     add(job) {
-        const same = this.jobs.find(other => !other.ended && other.kind === job.kind && other.book === job.book && other.subject === job.subject && other.text === job.text);
+        const same = this.jobs.find(other => !other.ended && other.kind === job.kind && other.book === job.book && other.subject === job.subject && other.style === job.style && other.text === job.text);
         if (same) return same;
         const added = { id: crypto.randomUUID(), state: 'waiting', done: 0, total: 0, left: null, stopper: new AbortController(), ...job };
         this.jobs.push(added);
@@ -49,7 +50,7 @@ export class WikiWork {
     busy(book) { return this.jobs.some(job => !job.ended && job.book === book); }
     end(job, state) { job.state = state; job.ended = Date.now(); }
     /** What the page is told of the jobs. */
-    list() { return this.jobs.map(({ id, kind, book, subject, title, state, done, total, left, status, error, answer, turn, options }) => ({ id, kind, book, subject, title, state, done, total, left, status, error, answer, turn, provider: options?.provider, model: options?.model })); }
+    list() { return this.jobs.map(({ id, kind, book, subject, style, title, state, done, total, left, status, error, answer, turn, options }) => ({ id, kind, book, subject, style, title, state, done, total, left, status, error, answer, turn, provider: options?.provider, model: options?.model })); }
     /** Changes the model for the running map job (and any queued read/map jobs). */
     switchModel(options) {
         const active = this.jobs.filter(job => !job.ended && (job.kind === 'map' || job.forMap));
@@ -80,6 +81,8 @@ export class WikiWork {
         void this.next();
     }
     asker(job, more = {}) { return request => ask({ accounts: this.accounts, ...job.options, cwd: this.texts.folder, signal: job.stopper.signal, ...more, ...request }); }
+    /** The painter of the account that works, when it can paint. */
+    painter(job) { return this.accounts.providers[job.options.provider]?.paints ? work => paint({ accounts: this.accounts, ...job.options, signal: job.stopper.signal }, work) : null; }
     /** Hears how far a job is and reckons the time that is left from the time it took so far. */
     teller(job) {
         const began = Date.now();
@@ -153,8 +156,8 @@ export class WikiWork {
         job.answer = await this.asker(job)({ system: MENDER, tools: [tool], prompt: `${place}\n\nTHE REMARK: ${job.text}` });
         this.wikis.addRemark({ wiki: wiki.id, text: job.text, answer: job.answer, turn: job.turn });
     }
-    async picture(job) { const book = this.bookOf(job); await drawEntry({ wikis: this.wikis, book, subject: job.subject, run: this.asker(job) }); }
-    async portrait(job) { await drawCharacter({ store: this.store, character: job.character, looks: job.looks, book: this.bookOf(job).title, run: this.asker(job) }); }
+    async picture(job) { const book = this.bookOf(job); await drawEntry({ wikis: this.wikis, book, subject: job.subject, run: this.asker(job), paint: this.painter(job) }); }
+    async portrait(job) { await drawCharacter({ store: this.store, character: job.character, looks: job.looks, book: this.bookOf(job).title, run: this.asker(job), paint: job.style === 'image' ? this.painter(job) : null }); }
     async map(job) {
         const booksFolder = this.database ? path.join(path.dirname(this.database), 'books') : '';
         const fileOf = book => booksFolder ? path.join(booksFolder, book.file) : book.file;

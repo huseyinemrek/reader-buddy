@@ -1,6 +1,7 @@
 // The wikis: what a model's answer is made of, reading a book into entries, writing pages, mending, and talking with a character.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { missedNames, readEntries } from '../ai/wiki/reading.mjs';
 import { groupSubjects, readPages } from '../ai/wiki/pages.mjs';
@@ -95,6 +96,28 @@ test('a book is read into a wiki, goes on where it stopped, gets a page, is mend
     const [person] = (await call('GET', `/books/${book.id}/characters`)).json.characters, drawn = await call('GET', `/characters/${person.id}/svg/talk`);
     assert.match(drawn.bytes.toString(), /<g display="none" id="mouth-closed"\/><g id="mouth-open"\/>/u);
     assert.match(drawn.headers.get('content-security-policy'), /sandbox/u);
+
+    // An account that can paint makes real pictures: the first face goes along with the two that change it.
+    assert.equal((await call('POST', `/books/${book.id}/characters/lampman/portrait`, { ...writer, style: 'image' })).status, 409);
+    const sheet = createCanvas(300, 200), painted = [], runtime = await accounts.of(writer.provider);
+    sheet.getContext('2d').fillRect(0, 0, 300, 200);
+    const image = (await sheet.encode('webp')).toString('base64');
+    accounts.providers[writer.provider].paints = true;
+    runtime.complete = async (_, { messages }, { onPayload, onProviderStreamEvent }) => {
+        painted.push({ content: messages[0].content, tool: onPayload({}).tools[0] });
+        onProviderStreamEvent({ type: 'response.output_item.done', item: { type: 'image_generation_call', ...(painted.length === 5 ? { error: { code: 'moderation_blocked' } } : { result: image }) } });
+        return { content: [], stopReason: 'stop' };
+    };
+    await call('POST', `/books/${book.id}/characters/lampman/portrait`, { ...writer, style: 'image' }); await settled();
+    assert.deepEqual(painted.map(({ content }) => content.length), [1, 2, 2]);
+    const blink = await call('GET', `/characters/${person.id}/image/blink`), { width, height } = await loadImage(blink.bytes);
+    assert.deepEqual([blink.headers.get('content-type'), width, height], ['image/webp', 200, 200]);
+    assert.deepEqual(Object.keys((await call('GET', `/books/${book.id}/characters`)).json.characters[0].art).sort(), ['image', 'svg']);
+    await call('POST', `/books/${book.id}/wiki/pictures/lampman`, writer); await settled();
+    assert.equal(painted.at(-1).tool.size, '1024x1536', 'a person stands upright');
+    assert.equal((await loadImage((await call('GET', `/books/${book.id}/wiki/pictures/lampman`)).bytes)).width, 300);
+    await call('POST', `/books/${book.id}/wiki/pictures/lampman`, writer);
+    assert.match((await settled()).at(-1).error, /reddetti|refused/u);
 });
 
 test('what models have been seen to get wrong does no harm', () => {

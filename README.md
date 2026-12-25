@@ -6,16 +6,16 @@ Reader Buddy is a web application for reading your own EPUB and PDF books. It ke
 
 This is a clean rewrite of the application in [IremXErkan/reader-buddy](https://github.com/IremXErkan/reader-buddy). It keeps the same interface and the same foundation (React, Vite, Tailwind CSS, Express, SQLite).
 
-**Status:** in development. The library, reader, notes, reading aloud, chat, wiki and accounts work. The library map, talking to characters and a new chat window are being moved over.
+**Status:** in development. Everything of the application it replaces is here; making pictures with an AI account and running it on a public server have been tested only with stand-ins so far.
 
 ## What it does
 
 - **Library:** upload EPUB, PDF, HTML and HTMLZ files; shelves, series, search, sorting by hand.
-- **Reader:** the printed PDF page and its text side by side. Scroll, or read one page at a time.
+- **Reader:** the printed PDF page and its text side by side. Scroll, or read one page at a time; select and copy on either side.
 - **Faithful text:** sizes, colours, italics, columns, vertical and sideways writing come from the source page.
 - **Scanned PDFs:** PP-OCR reads the page and PP-DocLayout says what each part is. Both see the whole page.
 - **Reading aloud** with the spoken word marked, and a Chrome/Edge extension that does the same on other sites.
-- **Chat and wiki** about your books, with an AI account that you connect yourself.
+- **Chat, characters, wiki and a map of the library**, with drawn or painted pictures, with an AI account that you connect yourself.
 
 ## Run it
 
@@ -50,6 +50,9 @@ The models are downloaded on first use.
 | `PUBLIC_ORIGIN` | Public address of the site |
 | `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID` | Sign-in with Firebase; every user then has their own library |
 | `ADMIN_UIDS`, `ADMIN_EMAILS` | Who may open `/admin` |
+| `WORKER_SECRET` | Lets a computer at home read scanned books for the server |
+
+`npm start` also reads a file `.env`. How to run it on a server, and how a home computer helps it, is in [deploy/README.md](deploy/README.md).
 
 ## How it is built
 
@@ -59,7 +62,9 @@ The models are downloaded on first use.
 | `server/` | Express: routes, controllers, models, middleware, services |
 | `frontend/` | React pages and components |
 | `reader-core/` | The reading surface, in plain JavaScript modules |
-| `ai/` | Model accounts, chat, wiki |
+| `ai/` | Model accounts, chat, wiki, map, pictures |
+| `worker/` | Reads scanned books at home for the server |
+| `deploy/` | Installation on a server |
 | `extension/` | Browser extension |
 | `test/` | Tests for the Node.js test runner |
 
@@ -75,7 +80,7 @@ The browser tests need [Puppeteer](https://pptr.dev) (`npm install --no-save pup
 
 ## Türkçe
 
-Reader Buddy, kendi EPUB ve PDF kitaplarını okuman için bir web uygulamasıdır. Kaldığın yeri saklar, sesli okur, taranmış sayfaları metne çevirir ve kitap hakkındaki sorularını yanıtlar. Bu depo, uygulamanın aynı arayüz ve aynı teknik temelle (React, Vite, Tailwind CSS, Express, SQLite) temiz biçimde yeniden yazılmış hâlidir ve geliştirilmesi sürüyor. Kütüphane haritası, karakterlerle konuşma ve yeni sohbet penceresi henüz taşınıyor.
+Reader Buddy, kendi EPUB ve PDF kitaplarını okuman için bir web uygulamasıdır. Kaldığın yeri saklar, sesli okur, taranmış sayfaları metne çevirir ve kitap hakkındaki sorularını yanıtlar. Bu depo, uygulamanın aynı arayüz ve aynı teknik temelle (React, Vite, Tailwind CSS, Express, SQLite) temiz biçimde yeniden yazılmış hâlidir ve geliştirilmesi sürüyor. Yerini aldığı uygulamanın bütün özellikleri burada; yapay zekâ hesabıyla görsel üretimi ve herkese açık sunucuda kurulum şimdilik yalnız taklitlerle denendi.
 
 Kurulum için yukarıdaki dört komutu çalıştırıp <http://127.0.0.1:3500> adresini aç.
 

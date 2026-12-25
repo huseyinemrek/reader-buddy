@@ -1,6 +1,7 @@
 // The pages of a PDF as they were printed, one under the other, at any size. A page comes when it is near the screen; one
 // larger than its picture gets a sharp piece for the part that is looked at, so memory does not grow with the size.
 import { h } from './ui.js';
+import { addWords } from './page-words.js';
 import { t } from '../frontend/src/i18n/index.js';
 
 const LEAST = 0.25, MOST = 5, STEP = 1.1, WIDEST = 1800, FILL = 1260, POINTS = 96 / 72;   // a PDF counts 72 points to the inch, a screen 96
@@ -8,11 +9,11 @@ const spread = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clien
 
 export class OriginalPages {
     sheets = []; sizes = []; zoom = 'fill'; pieces = new Map(); waiting = 0; manual = false; single = 0;   // the only page that is shown, where the text is turned page by page
-    /** `onpage(page)` runs when the reader has scrolled to another page. */
-    constructor(id, { onpage, signal }) {
+    /** `onpage(page)` runs when the reader has scrolled to another page, `onlink(event)` when a link of a page is clicked. */
+    constructor(id, { onpage, onlink, signal }) {
         this.id = id; this.onpage = onpage;
         this.element = h('div', {
-            class: 'originals', tabindex: '0', role: 'region', 'aria-label': t('pdfView.original'),
+            class: 'originals', onclick: onlink, tabindex: '0', role: 'region', 'aria-label': t('pdfView.original'),
             onscroll: () => {
                 this.frame ||= requestAnimationFrame(() => {
                     this.frame = 0;
@@ -36,6 +37,16 @@ export class OriginalPages {
             this.badge,
             h('div', { class: 'pdf-zoom-controls' }, this.minus, this.percent, this.plus, this.fit, this.fillBtn));
         this.pane = h('div', { class: 'originals-pane' }, this.controls, this.element);
+
+        // A page gets its words when it comes near the screen.
+        const worded = new WeakSet();
+        this.near = new IntersectionObserver(entries => {
+            for (const { target, isIntersecting } of entries) if (isIntersecting && !worded.has(target)) {
+                worded.add(target);
+                addWords(target, id, this.sheets.indexOf(target) + 1).catch(error => { worded.delete(target); console.warn(error.message); });   // (asked again when the page comes back)
+            }
+        }, { root: this.element, rootMargin: '50% 0px' });
+        signal.addEventListener('abort', () => this.near.disconnect(), { once: true });
 
         // User-driven scrolling pauses automatic sync from the text column until the text scrolls again.
         const markManual = () => { this.manual = true; };
@@ -80,6 +91,8 @@ export class OriginalPages {
             h('img', { loading: 'lazy', decoding: 'async', alt: t('common.page', { page: i + 1 }), src: this.address(i + 1, width) })));
         this.drawn = width;
         this.element.replaceChildren(...this.sheets);
+        this.near.disconnect();
+        for (const sheet of this.sheets) this.near.observe(sheet);
     }
     /** The size of a page now: 1 is as large as on paper. */
     scale(page = this.page()) {
@@ -132,7 +145,7 @@ export class OriginalPages {
         const piece = h('img', { class: 'piece', alt: '', style: `left: ${100 * left / own.width}%; top: ${100 * top / own.height}%; width: ${100 * (right - left) / own.width}%; height: ${100 * (bottom - top) / own.height}%`, src: this.address(i + 1, width, `&part=${x},${y},${w},${height}`) });
         const before = this.pieces.get(i);
         this.pieces.set(i, piece);
-        piece.decode().then(() => { if (this.pieces.get(i) === piece) { sheet.append(piece); before?.remove(); } }, () => { /* The page's own picture stays. */ });
+        piece.decode().then(() => { if (this.pieces.get(i) === piece) { sheet.firstChild.after(piece); before?.remove(); } }, () => { /* The page's own picture stays. */ });
     }
     /** The page the middle of the screen is on. */
     page() { if (this.single) return this.single; const middle = this.element.scrollTop + this.element.clientHeight / 2; return Math.max(1, this.sheets.findLastIndex(sheet => sheet.offsetTop <= middle) + 1); }

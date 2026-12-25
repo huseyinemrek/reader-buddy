@@ -49,6 +49,12 @@ export function createReadingController() {
             if (book.format !== 'pdf' || !Number.isInteger(n) || n < 1) throw new Refusal(404, 'server.badPage');
             return { bytes: await req.library.converter.page({ file: req.library.fileOf(book), number: n, width, part }), type: TYPES.jpg, keep: true };
         },
+        getWords: async req => {
+            const { id, number } = req.params;
+            const book = req.library.find(id), n = Number(number);
+            if (book.format !== 'pdf' || !Number.isInteger(n) || n < 1) throw new Refusal(404, 'server.badPage');
+            return { json: await req.library.converter.words({ file: req.library.fileOf(book, { text: true }), number: n }), revalidate: true };
+        },
         getPosition: req => {
             req.library.find(req.params.id);
             return { json: req.library.store.position(req.params.id) || { place: null, progress: 0, revision: 0 } };

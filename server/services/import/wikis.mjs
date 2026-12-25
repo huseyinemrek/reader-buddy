@@ -77,6 +77,6 @@ export function importWikis(old, store) {
     counts.pages = importPages(old, store);
     const add = db.prepare('INSERT OR IGNORE INTO characters VALUES (?, ?, ?, ?, ?, ?)'), draw = db.prepare('INSERT OR IGNORE INTO character_pictures VALUES (?, ?, ?, ?, ?, ?, ?)');
     for (const row of old.prepare('SELECT * FROM reader_characters').all()) counts.characters += add.run(row.id, row.scope, row.name, row.gender, row.voice, row.created_at).changes;
-    for (const row of old.prepare('SELECT * FROM reader_character_art').all()) draw.run(row.character_id, row.style, row.mime, row.idle, row.talk, row.blink, row.created_at);
+    for (const row of old.prepare('SELECT * FROM reader_character_art WHERE character_id IN (SELECT id FROM reader_characters)').all()) draw.run(row.character_id, row.style, row.mime, row.idle, row.talk, row.blink, row.created_at);
     return counts;
 }

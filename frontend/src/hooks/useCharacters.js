@@ -109,9 +109,9 @@ export function useCharacters({ onVoicesNeeded = () => {} } = {}) {
                     : null;
                 if (active && epoch === epochRef.current && mountedRef.current) {
                     const target = list.find(item => item.key === active.subject);
-                    setDrawingJob({ book: nextBookId, key: active.subject, style: 'svg', state: active.state, error: '' });
+                    setDrawingJob({ book: nextBookId, key: active.subject, style: active.style, state: active.state, error: '' });
                     setStageNote(t(active.state === 'waiting' ? 'chatPanel.drawQueued' : 'chatPanel.drawing'));
-                    pollPortrait(nextBookId, active.subject, target?.id || null, 'svg', epoch);
+                    pollPortrait(nextBookId, active.subject, target?.id || null, active.style, epoch);
                 }
             }
             return list;
@@ -129,7 +129,7 @@ export function useCharacters({ onVoicesNeeded = () => {} } = {}) {
         setStageNote(t('characterChat.drawStarting'));
         try {
             await startCharacterPortrait(targetBook, item.key, {
-                provider: account.provider, model: account.model, level: account.level || undefined
+                provider: account.provider, model: account.model, level: account.level || undefined, style: targetStyle
             });
             if (epoch !== epochRef.current || !mountedRef.current) return;
             pollPortrait(targetBook, item.key, item.id, targetStyle, epoch);

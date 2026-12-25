@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { say } from '../server/http.mjs';
 import { FALLBACK_MODELS, PROVIDER_ID, PROVIDER_NAME, cleanText, extractLoginUrl, findAgy, isolatedEnv, makeModel, parseIdentity, runAgyAuth } from './gemini-pro/auth.mjs';
+import { ModelTrouble } from './session.mjs';
 import { ZERO_USAGE, contextOf, createSink, formatModels, handoffContext, turnsOfPrompt } from './gemini-pro/stream.mjs';
 import { AcpClient, BRIDGE_NAME, McpBridge, decidePermission } from './gemini-pro/transport.mjs';
 
@@ -14,6 +16,11 @@ export { PROVIDER_ID, PROVIDER_NAME, makeModel, FALLBACK_MODELS, findAgy, isolat
 
 const COALESCE_MS = 35, MAX_REFUSALS = 2, MODEL_TTL_MS = 5 * 60_000, STATUS_TTL_MS = 60_000;
 const NO_TOOL_REPLY = 'The tool you called is not available here and did not run. Do not call it again. Go on without it and give the whole answer now.';
+
+/** The last picture an answer links to, if it lies in the folder of its own conversation. */
+function pictureIn(answer, folder) {
+    return [...answer.matchAll(/file:\/\/\/[^\s)<>"']+\.(?:png|jpe?g|webp)/giu)].map(([url]) => fileURLToPath(url)).findLast(file => path.resolve(file).startsWith(folder + path.sep));
+}
 
 /** Creates the Google AI Pro provider bound to `folder` (`agy` home, `linked` marker, and ACP runtime). */
 export function createGeminiPro({ folder, command, authCommand, clientFactory } = {}) {
@@ -237,10 +244,37 @@ export function createGeminiPro({ folder, command, authCommand, clientFactory } 
         return models;
     }
 
+    /** One conversation with agy's own image tool, and with no other of its tools; it remembers the pictures of before. */
+    async function paint({ signal } = {}, work) {
+        const cwd = await fsp.mkdtemp(path.join(os.tmpdir(), 'ink-paint-')), painter = new AcpClient({ cwd, home, command, ownTools: true });
+        let session = null, answer = '';
+        painter.onPermission = ({ toolCall, options = [] }) => {
+            const once = /image/iu.test(String(toolCall?.name || toolCall?.title || '')) && options.find(({ kind }) => kind === 'allow_once');
+            return { outcome: once ? { outcome: 'selected', optionId: once.optionId } : { outcome: 'cancelled' } };
+        };
+        painter.listeners.add(({ update }) => { if (update.sessionUpdate === 'agent_message_chunk') answer += update.content?.text || ''; });
+        const folder = () => path.join(home, '.gemini', 'antigravity-cli', 'brain', session);
+        try {
+            await painter.start(signal);
+            session = (await painter.newSession({ cwd, mcpServers: [] }, signal)).sessionId;
+            return await work(async prompt => {
+                answer = '';
+                await painter.prompt({ sessionId: session, prompt: [{ type: 'text', text: `Use your image generation tool once for the picture described here, then stop.\n${prompt}` }] }, AbortSignal.any([AbortSignal.timeout(240_000), ...(signal ? [signal] : [])]));
+                const file = pictureIn(answer, folder());
+                if (!file) throw answer.trim() ? new Error(answer.trim()) : new ModelTrouble('noDrawing', {});
+                return fsp.readFile(file);
+            });
+        } finally {
+            if (session && painter.alive) await painter.closeSession(session);
+            await painter.stop();
+            for (const left of [cwd, session && folder()]) if (left) await fsp.rm(left, { recursive: true, force: true, maxRetries: 3 });
+        }
+    }
+
     const auth = { apiKey: { name: PROVIDER_NAME, check: async ({ signal }) => (await isLinked({ signal }) ? { type: 'api_key', source: 'agy' } : undefined), resolve: async ({ signal }) => (await isLinked({ signal }) ? { auth: { apiKey: 'antigravity-acp' }, source: 'agy' } : undefined) } };
     return {
         id: PROVIDER_ID,
         get provider() { return { id: PROVIDER_ID, name: PROVIDER_NAME, baseUrl: 'acp://agy', auth, getModels: () => models, stream: streamSimple, streamSimple }; },
-        isLinked, login, logout, discoverModels, shutdown
+        isLinked, paint, login, logout, discoverModels, shutdown
     };
 }

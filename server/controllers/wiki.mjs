@@ -146,10 +146,12 @@ export function createWikiController() {
             const book = req.library.find(req.params.id);
             const person = await req.library.characters.open(book, req.params.key);
             if (!person) throw new Refusal(404, 'server.noCharacter');
+            const { style = 'svg', ...asked } = await body(req), options = await writer(req.library, asked);
+            if (!['svg', 'image'].includes(style)) throw new Refusal(400, 'server.badEdit');
+            if (style === 'image' && !req.library.accounts.providers[options.provider].paints) throw new Refusal(409, 'server.noImages');
             return begun(req.library.work, req, req.library.work.add({
-                kind: 'portrait', book: book.id, title: person.name, subject: req.params.key,
-                character: person, looks: req.library.characters.looks(person),
-                options: await writer(req.library, await body(req))
+                kind: 'portrait', style, book: book.id, title: person.name, subject: req.params.key,
+                character: person, looks: req.library.characters.looks(person), options
             }));
         },
         getCharacterDrawing: req => {

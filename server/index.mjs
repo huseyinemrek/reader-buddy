@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from './app.mjs';
 import { resolveFirebaseConfig } from './middleware/auth.mjs';
-import { importLibrary } from './services/import.mjs';
+import { importAccounts, importLibrary } from './services/import.mjs';
 
 const home = process.env.DATA_DIR || path.join(import.meta.dirname, '../data');
 const host = process.env.HOST || '127.0.0.1';
@@ -16,9 +16,12 @@ if (!authEnabled && !['127.0.0.1', 'localhost', '::1'].includes(host)) {
 }
 
 const folder = path.join(home, 'ink');
-if (!fs.existsSync(path.join(folder, 'ink.db')) && fs.existsSync(path.join(home, 'reader.db'))) {
-    fs.mkdirSync(folder, { recursive: true });
-    console.log('Eski kütüphane aktarıldı:', JSON.stringify(importLibrary(home, folder)));
+// The old library is brought over once, and wholly or not at all.
+if (!fs.existsSync(folder) && fs.existsSync(path.join(home, 'reader.db'))) {
+    const part = `${folder}.part`;
+    fs.rmSync(part, { recursive: true, force: true });
+    console.log('Eski kütüphane aktarıldı:', JSON.stringify((authEnabled ? importAccounts : importLibrary)(home, part)));
+    fs.renameSync(part, folder);
 }
 fs.mkdirSync(folder, { recursive: true });
 const app = createApp({ folder });

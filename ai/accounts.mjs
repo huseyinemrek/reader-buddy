@@ -9,7 +9,7 @@ import { createGeminiPro, PROVIDER_ID as GEMINI_PRO_ID, PROVIDER_NAME as GEMINI_
 const { getSupportedThinkingLevels } = await import('@earendil-works/pi-ai');
 
 export const PROVIDERS = {
-    'google-ai-pro': { name: GEMINI_PRO_NAME }, 'google-ai-ultra': { name: 'Google AI Ultra' }, 'openai-codex': { name: 'ChatGPT', way: 'device_code' }, anthropic: { name: 'Claude', way: 'copy_code' }, xai: { name: 'Grok' }
+    'google-ai-pro': { name: GEMINI_PRO_NAME, paints: true }, 'google-ai-ultra': { name: 'Google AI Ultra' }, 'openai-codex': { name: 'ChatGPT', way: 'device_code', paints: true }, anthropic: { name: 'Claude', way: 'copy_code' }, xai: { name: 'Grok' }
 };
 
 const MOST = 4;   // accounts of one company
@@ -61,11 +61,11 @@ export class Accounts {
         return there.filter(Boolean);
     }
     async list() {
-        return Promise.all(Object.entries(this.providers).map(async ([id, { name }]) => {
+        return Promise.all(Object.entries(this.providers).map(async ([id, { name, paints }]) => {
             const numbers = await this.linked(id), used = this.numberOf(id), runtime = await this.of(id);
             if (id === GEMINI_PRO_ID && numbers.length) { await this.pro.discoverModels().catch(() => null); await this.refreshPro(); }
             return {
-                id, name, linked: numbers.includes(used), full: numbers.length === (id === GEMINI_PRO_ID ? 1 : MOST),
+                id, name, canImage: Boolean(paints), linked: numbers.includes(used), full: numbers.length === (id === GEMINI_PRO_ID ? 1 : MOST),
                 accounts: numbers.map(number => { const owner = this.ownerOf(id, number); return { number, used: number === used, name: owner?.includes('@') ? owner : null }; }),
                 models: runtime.getModels(id).map(model => ({ id: model.id, name: model.name || model.id, levels: getSupportedThinkingLevels(model) }))
             };

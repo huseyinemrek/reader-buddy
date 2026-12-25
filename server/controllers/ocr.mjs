@@ -8,21 +8,14 @@ export function createOcrController() {
         getStatus: req => {
             const { id } = req.params;
             const book = req.library.find(id);
-            return { json: { installed: req.library.ocr.installed(), text: Boolean(book.text_file), job: req.library.ocr.status(req.library.ocrKey(id)) } };
+            return { json: { installed: req.library.ocr.installed(), home: req.library.ocr.home(), text: Boolean(book.text_file), job: req.library.ocr.status(req.library.reader, id) } };
         },
         start: async req => {
             const { id } = req.params;
-            const book = req.library.find(id), { pages = null } = await body(req);
-            if (book.format !== 'pdf' || pages !== null && !PAGES.test(pages)) throw new Refusal(400, 'server.badOcrRequest');
+            const book = req.library.find(id), { pages = null, place = 'here' } = await body(req), { ocr, reader } = req.library;
+            if (book.format !== 'pdf' || pages !== null && !PAGES.test(pages) || !(place === 'here' ? ocr.installed() : place === 'home' && ocr.home())) throw new Refusal(400, 'server.badOcrRequest');
             // Pages read before keep their text: the new ones are added to it.
-            const output = path.join(req.library.folder, 'books', `${id}-text-${Date.now()}.pdf`);
-            const started = req.library.ocr.start({
-                key: req.library.ocrKey(id),
-                input: req.library.fileOf(book, { text: Boolean(pages) }),
-                output,
-                done: () => req.library.changeText(id, path.basename(output)),
-                pages
-            });
+            const started = ocr.start({ reader, book: id, input: pages && book.text_file || book.file, output: `${id}-text-${Date.now()}.pdf`, pages, place });
             if (!started) throw new Refusal(409, 'server.ocrAlreadyRunning');
             return { status: 202, json: {} };
         },
@@ -30,7 +23,8 @@ export function createOcrController() {
         cancelOrRemove: async req => {
             const { id } = req.params;
             const book = req.library.find(id);
-            if (['waiting', 'working'].includes(req.library.ocr.status(req.library.ocrKey(id))?.state)) req.library.ocr.cancel(req.library.ocrKey(id));
+            const { ocr, reader } = req.library;
+            if (['waiting', 'working'].includes(ocr.status(reader, id)?.state)) ocr.cancel(reader, id);
             else if (book.text_file) await req.library.changeText(id, null);
             return { json: {} };
         },

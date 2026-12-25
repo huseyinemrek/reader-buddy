@@ -1019,7 +1019,10 @@ button.jump-submit-btn.is-danger:hover { background: #84473e; }
 
 .printed[hidden] { display: none; }
 .printed img { display: block; width: 100%; height: 100%; }
+.printed img { user-select: none; }
 .printed .piece { position: absolute; }
+.printed-link { position: absolute; border-radius: 2px; }
+.printed-link:is(:hover, :focus-visible) { background: rgba(45, 118, 230, 0.16); outline: 1px solid rgba(45, 118, 230, 0.5); }
 
 /* Floating zoom bar & badge pinned at top-right of PDF pane (matches old screenshot) */
 .pdf-image-footer {

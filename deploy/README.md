@@ -1,0 +1,33 @@
+# On a server
+
+The server needs Node.js 22.13 or newer in `/opt/reader/node`, a user `reader`, and its settings in `/etc/reader/reader.env`:
+
+| Setting | Meaning |
+| --- | --- |
+| `HOST`, `PORT` | Where it listens |
+| `DATA_DIR` | Folder of the books and databases, outside `/opt/reader`, owned by `reader` |
+| `FIREBASE_*`, `ADMIN_UIDS`, `ADMIN_EMAILS` | Sign-in and who may open `/admin` |
+| `OCR_PYTHON` | Python with `document/scan/requirements.txt`, to read scanned books on the server itself |
+| `WORKER_SECRET` | At least 32 random characters: lets a home computer read books for the server |
+
+Build a release and put it in place:
+
+```sh
+npm ci --omit=dev
+npm --prefix frontend ci && npm --prefix frontend run build && rm -rf frontend/node_modules
+sudo bash deploy/install.sh "$PWD"
+```
+
+If the new release does not answer, the one before is started again. The first installation takes over from the old `reader.service`: every account gets its own library, and the old application and its data are left as they were. To go back to it: `sudo systemctl disable --now ink-reader && sudo systemctl enable --now reader`. What was read or written in the new one is then not in the old one; to bring the old library over once more, take `ink` out of `DATA_DIR` first.
+
+Accounts of AI companies are not brought over; each reader connects theirs again.
+
+## Reading at home
+
+Scanned books are read faster on a computer with a graphics card. It asks the server for work; no port is opened at home. In a copy of this folder at home, `.env` holds the same `WORKER_SECRET` and either `VPS_URL=https://…` or, for a tunnel, `SSH_HOST`, `SSH_USER`, `SSH_KEY_FILE` (and `SSH_PORT`, `SSH_REMOTE_PORT` with the port of the server). Then:
+
+```sh
+npm run worker
+```
+
+In the menu for making the text, choose “My computer”. A book whose reading was cut off, here or at home, goes on from the page it had come to.

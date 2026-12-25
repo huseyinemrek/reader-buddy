@@ -1,6 +1,5 @@
 // The server: Express MVC wiring returning the same { server, auth, limits, libraryOf, store, close } contract.
 import http from 'node:http';
-import crypto from 'node:crypto';
 import path from 'node:path';
 import express from 'express';
 import {
@@ -12,7 +11,7 @@ import {
     resolveSiteDir
 } from './config/env.mjs';
 import { handle } from './http.mjs';
-import { LOCAL_READER } from './models/accounts.mjs';
+import { LOCAL_READER, libraryFolder } from './models/accounts.mjs';
 import { createAdminUsers } from './models/admin-users.mjs';
 import { Library } from './models/library.mjs';
 import { createAuth } from './middleware/auth.mjs';
@@ -28,6 +27,7 @@ import { createAdminController } from './controllers/admin.mjs';
 import { createBooksController } from './controllers/books.mjs';
 import { createCallsController } from './controllers/calls.mjs';
 import { createChatsController } from './controllers/chats.mjs';
+import { createComputeController } from './controllers/compute.mjs';
 import { createExtensionController } from './controllers/extension.mjs';
 import { createMarksController } from './controllers/marks.mjs';
 import { createMapController } from './controllers/map.mjs';
@@ -40,6 +40,7 @@ import { createAdminRouter } from './routes/admin.mjs';
 import { createBooksRouter } from './routes/books.mjs';
 import { createCallsRouter } from './routes/calls.mjs';
 import { createChatsRouter } from './routes/chats.mjs';
+import { createComputeRouter } from './routes/compute.mjs';
 import { createExtensionRouter } from './routes/extension.mjs';
 import { createMarksRouter } from './routes/marks.mjs';
 import { createMapRouter } from './routes/map.mjs';
@@ -61,7 +62,6 @@ export function createApp({
     site
 }) {
     const converter = startConverter();
-    const ocr = createOcr({ engine });
     const libraries = new Map();
     const auth = createAuth({ folder, env, ...authOptions });
     const limits = createLimits({ env, overrides: limitOptions?.overrides || limitOptions, now: limitOptions?.now });
@@ -70,17 +70,22 @@ export function createApp({
     const extensionOrigins = resolveExtensionOrigins(env);
     const siteDir = resolveSiteDir(site);
 
-    const libraryFolderOf = reader => reader === LOCAL_READER
-        ? folder
-        : path.join(folder, 'accounts', crypto.createHash('sha256').update(reader).digest('hex').slice(0, 32));
+    const libraryFolderOf = reader => libraryFolder(folder, reader);
 
     /** The library of a reader, opened when it is first asked for. */
     function libraryOf(reader) {
         if (!libraries.has(reader)) {
-            libraries.set(reader, new Library({ folder: libraryFolderOf(reader), converter, ocr, accounts }));
+            libraries.set(reader, new Library({ reader, folder: libraryFolderOf(reader), converter, ocr, accounts }));
         }
         return libraries.get(reader);
     }
+
+    const secret = String(env.WORKER_SECRET || '').trim();
+    const ocr = createOcr({
+        engine, folder, home: Boolean(secret),
+        booksOf: reader => path.join(libraryFolderOf(reader), 'books'),
+        finished: ({ reader, book, file }) => libraryOf(reader).changeText(book, file)
+    });
 
     const expressApp = express();
     expressApp.disable('x-powered-by');
@@ -104,6 +109,8 @@ export function createApp({
         cookie: auth.clearAssetCookie(req),
         json: { ok: true }
     })));
+
+    expressApp.use(createComputeRouter({ controller: createComputeController({ ocr, secret, mostBytes: limits.quota.maxBytes || Infinity }) }));
 
     // Everything below under /api requires authentication.
     expressApp.use('/api', auth.middleware(ASSET_ROUTE));
@@ -152,6 +159,7 @@ export function createApp({
         async close() {
             server.close();
             server.closeAllConnections();
+            ocr.close();
             for (const library of libraries.values()) library.close();
             await accounts?.close?.();
             auth.accounts.close();

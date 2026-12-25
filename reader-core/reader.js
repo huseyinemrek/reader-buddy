@@ -26,7 +26,7 @@ export class Reader {
         this.view = new BookView(h('div', { class: 'view', tabindex: '-1' }, this.text), this.text);
         this.keeper = new PositionKeeper(id, { onElsewhere: (position, { moved }) => this.elsewhere(position, moved) });
         this.search = new BookSearch(this);
-        this.originals = new OriginalPages(id, { onpage: page => this.showsPage(page), signal });
+        this.originals = new OriginalPages(id, { onpage: page => this.showsPage(page), onlink: event => this.followLink(event), signal });
         this.splitter = h('div', {
             class: 'splitter', role: 'separator', tabindex: '0', 'aria-label': t('pdfView.splitter'),
             'aria-orientation': 'vertical', 'aria-valuemin': '20', 'aria-valuemax': '80',

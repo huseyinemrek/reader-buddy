@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { readWaiting } from '../worker/home.mjs';
+import { createApp } from '../server/app.mjs';
+import { importAccounts } from '../server/services/import.mjs';
+import { libraryFolder, openAccounts } from '../server/models/accounts.mjs';
 import { startServer, makePdf, makeEpub } from './helpers.mjs';
 
 const PDF = makePdf([[['A Small Book', 60, 520, 20], ['It has one page and two lines of text that say very little,', 60, 480], ['and then it ends.', 60, 466]]]);
@@ -117,8 +122,75 @@ test('the text of a scanned PDF is made, added to the book, stopped and taken aw
     assert.deepEqual(fs.readdirSync(path.join(library, 'books')), [`${book.id}.pdf`]);
 });
 
+test('a book that is being read when the server stops goes on after it starts, and a home computer reads and brings one back', async t => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-queue-')), engine = path.join(folder, 'engine.mjs'), home = path.join(folder, 'ink'), secret = 'a-secret';
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(folder, 'text.pdf'), PDF); fs.mkdirSync(home);
+    // The first run hangs in the middle of the book; the second finds what the first has read.
+    fs.writeFileSync(engine, `import fs from 'node:fs'; const [, , , output] = process.argv, part = output + '.part';
+        if (output.includes('out.pdf') || fs.existsSync(part)) fs.copyFileSync(new URL('text.pdf', import.meta.url), output); else { fs.writeFileSync(part, '{}'); setInterval(() => {}, 1000); }`);
+    const open = async () => {
+        const app = createApp({ folder: home, engine, env: { WORKER_SECRET: secret } });
+        await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+        const url = `http://127.0.0.1:${app.server.address().port}`, call = async (method, address, body) => { const answer = await fetch(`${url}/api${address}`, { method, body: body instanceof Uint8Array ? body : body && JSON.stringify(body) }); return { status: answer.status, json: await answer.json() }; };
+        return { app, url, call };
+    };
+    const until = async (call, address, state) => { for (let i = 0; i < 200; i += 1) { const { job } = (await call('GET', address)).json; if (job?.state === state) return job; await new Promise(resolve => setTimeout(resolve, 20)); } assert.fail(`never ${state}`); };
+    const first = await open(), { json: { id } } = await first.call('POST', '/books?name=x.pdf', makePdf([[]])), { json: { id: other } } = await first.call('POST', '/books?name=y.pdf', makePdf([[], []])), books = path.join(home, 'books');
+    await first.call('POST', `/books/${id}/ocr`, {});
+    for (let i = 0; i < 200 && !fs.readdirSync(books).some(name => name.endsWith('.part')); i += 1) await new Promise(resolve => setTimeout(resolve, 20));
+    await first.app.close();
+    const { app, url, call } = await open();
+    t.after(() => app.close());
+    await until(call, `/books/${id}/ocr`, 'done');
+    assert.ok(!fs.readdirSync(books).some(name => name.endsWith('.part')));
+
+    assert.equal((await call('POST', `/books/${other}/ocr`, { place: 'home' })).status, 202);
+    assert.deepEqual((({ state, place }) => [state, place])((await call('GET', `/books/${other}/ocr`)).json.job), ['waiting', 'home']);
+    await assert.rejects(readWaiting({ url, secret: 'wrong', engine, say: () => {} }), { status: 401 });
+    assert.equal(await readWaiting({ url, secret, engine, say: () => {} }), 1);
+    assert.equal((await call('GET', `/books/${other}/ocr`)).json.job.state, 'done');
+    assert.match((await call('GET', `/books/${other}/content`)).json.html, /Small Book/u);
+    // A book the reader has stopped is not taken from the home computer any more.
+    await call('POST', `/books/${other}/ocr`, { place: 'home' });
+    const claimed = await (await fetch(`${url}/api/compute/claim`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } })).json();
+    await call('DELETE', `/books/${other}/ocr`);
+    assert.equal((await fetch(`${url}/api/compute/jobs/${claimed.job.number}/output`, { method: 'PUT', body: PDF, headers: { Authorization: `Bearer ${secret}`, 'X-Lease': claimed.job.token } })).status, 410);
+});
+
 test('a page that borrows this address is refused', async t => {
     const { site } = await startServer(t);
     const status = await new Promise(resolve => http.get(`${site}/api/chats`, { headers: { Host: 'evil.example' } }, answer => { answer.resume(); resolve(answer.statusCode); }));
     assert.equal(status, 403);
+});
+
+test('an old server with several accounts: each keeps their own library, and who was shut out stays out', async t => {
+    const from = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-old-')), to = path.join(from, 'ink'), old = new DatabaseSync(path.join(from, 'reader.db'));
+    t.after(() => fs.rmSync(from, { recursive: true, force: true }));
+    old.exec(`CREATE TABLE books (seq INTEGER PRIMARY KEY, id TEXT, user_id TEXT, edition_of TEXT, data TEXT); CREATE TABLE accounts (uid TEXT PRIMARY KEY, data TEXT);
+        CREATE TABLE library_shelves (uid TEXT, id TEXT, name TEXT); CREATE TABLE library_shelf_members (uid TEXT, book_id TEXT, shelf_id TEXT); CREATE TABLE library_order (uid TEXT, data TEXT); CREATE TABLE library_to_read (uid TEXT, book_id TEXT);
+        CREATE TABLE reader_book_notes (id TEXT, uid TEXT, book_id TEXT, created_at INTEGER, data TEXT); CREATE TABLE reader_chats (id TEXT, uid TEXT, title TEXT, book_id TEXT, provider TEXT, model TEXT, scope_mode TEXT, scope_books TEXT, spoiler_mode TEXT, updated_at INTEGER, character_id TEXT);
+        CREATE TABLE reader_chat_messages (seq INTEGER, chat_id TEXT, role TEXT, content TEXT, sources TEXT, provider TEXT, model TEXT, created_at INTEGER);
+        CREATE TABLE reader_wikis (uid TEXT, book_id TEXT, scope TEXT, data TEXT); CREATE TABLE reader_wiki_pages (uid TEXT, book_id TEXT, subject TEXT, data TEXT); CREATE TABLE reader_wiki_pictures (uid TEXT, book_id TEXT, subject TEXT, mime TEXT, image BLOB, created_at INTEGER);
+        CREATE TABLE reader_characters (id TEXT, uid TEXT, scope TEXT, name TEXT, gender TEXT, voice TEXT, created_at INTEGER); CREATE TABLE reader_character_art (character_id TEXT, style TEXT, mime TEXT, idle BLOB, talk BLOB, blink BLOB, created_at INTEGER);
+        CREATE TABLE library_maps (uid TEXT, state TEXT, graph TEXT); CREATE TABLE library_map_versions (uid TEXT, id TEXT, created INTEGER, meta TEXT, graph TEXT); CREATE TABLE library_notes (uid TEXT, book_id TEXT, digest TEXT, data TEXT);`);
+    for (const uid of ["o'ne", 'two']) {
+        fs.writeFileSync(path.join(from, `${uid}.epub`), makeEpub());
+        old.prepare('INSERT INTO books (id, user_id, data) VALUES (?, ?, ?)').run(`book_${uid.length}`, uid, JSON.stringify({ title: `Of ${uid}`, fileName: `${uid}.epub`, bookUrl: `/${uid}.epub`, addedAt: 1 }));
+        old.prepare('INSERT INTO accounts VALUES (?, ?)').run(uid, JSON.stringify({ uid, email: null, createdAt: 5, blocked: uid === 'two', blockedAt: uid === 'two' ? 7 : undefined }));
+        old.prepare('INSERT INTO library_shelves VALUES (?, ?, ?)').run(uid, 's', `Shelf of ${uid}`);
+        old.prepare('INSERT INTO reader_chats VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, NULL)').run(`chat-${uid}`, uid, `Chat of ${uid}`, 'gpt', 'm', 'all', '[]', 'reading');
+        old.prepare('INSERT INTO reader_characters VALUES (?, ?, ?, ?, NULL, NULL, 1)').run(`c-${uid}`, uid, 's', uid);
+        old.prepare('INSERT INTO reader_character_art VALUES (?, ?, ?, ?, ?, ?, 1)').run(`c-${uid}`, 'svg', 'image/svg+xml', Buffer.from('a'), Buffer.from('b'), Buffer.from('c'));
+    }
+    old.close();
+    importAccounts(from, to);
+    for (const uid of ["o'ne", 'two']) {
+        const db = new DatabaseSync(path.join(libraryFolder(to, uid), 'ink.db')), all = (sql) => db.prepare(sql).all().map(row => Object.values(row)[0]);
+        assert.deepEqual([all('SELECT title FROM books'), all('SELECT name FROM shelves'), all('SELECT title FROM chats'), all('SELECT character FROM character_pictures')], [[`Of ${uid}`], [`Shelf of ${uid}`], [`Chat of ${uid}`], [`c-${uid}`]]);
+        db.close();
+    }
+    const accounts = openAccounts(to);
+    assert.deepEqual([accounts.isBlocked("o'ne"), accounts.isBlocked('two')], [false, true]);
+    accounts.close();
 });

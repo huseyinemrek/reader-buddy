@@ -8,6 +8,7 @@ if (!isMainThread) {
     const { openPdf, drawPage, cut } = await import('../../document/pdf.mjs');
     const { toEpub } = await import('../../document/epub.mjs');
     const { documentHtml } = await import('../../document/html.mjs');
+    const { wordsOf } = await import('../../document/words.mjs');
     const { fontCss } = await import('../../document/fonts.mjs');
     let kept = null;   // the PDF whose pages are being looked at
     const have = async file => { if (kept?.file !== file) { await kept?.pdf.loadingTask.destroy(); kept = { file, pdf: await openPdf(await fs.readFile(file)), sheets: new Map() }; } return kept.pdf; };
@@ -28,6 +29,7 @@ if (!isMainThread) {
             const page = await (await have(file)).getPage(number), { sheet } = await drawPage(page, width / page.getViewport({ scale: 1 }).width, part);
             return sheet.encode('jpeg', 88);
         },
+        async words({ file, number }) { const pdf = await have(file), page = await pdf.getPage(number); try { return await wordsOf(pdf, page); } finally { page.cleanup(); } },
         // A picture is cut when it is first looked at.
         async picture({ file, folder, id }) {
             const { blocks } = JSON.parse(await fs.readFile(path.join(folder, 'document.json'), 'utf8')), block = blocks.find(entry => entry.id === id && entry.type === 'figure');
@@ -78,5 +80,5 @@ export function startConverter() {
         return lanes[name] = { worker, waiting, next: 1 };
     };
     const run = (name, job, input) => new Promise((resolve, reject) => { const own = lane(name), id = own.next++; own.waiting.set(id, { resolve, reject }); own.worker.postMessage({ id, job, input }); });
-    return { document: input => run('books', 'document', input), page: input => run('pages', input.part ? 'part' : 'page', input), picture: input => run('pages', 'picture', input), epub: input => run('books', 'epub', input), stop: () => Promise.all(Object.values(lanes).map(({ worker }) => worker.terminate())) };
+    return { document: input => run('books', 'document', input), page: input => run('pages', input.part ? 'part' : 'page', input), words: input => run('pages', 'words', input), picture: input => run('pages', 'picture', input), epub: input => run('books', 'epub', input), stop: () => Promise.all(Object.values(lanes).map(({ worker }) => worker.terminate())) };
 }

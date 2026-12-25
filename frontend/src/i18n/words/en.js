@@ -2,6 +2,7 @@
 // the Turkish text. A key + "One" is the wording for a count of one.
 
 const en = {
+    brand: 'Ink Reader',
     common: {
         close: 'Close',
         cancel: 'Cancel',
@@ -786,6 +787,8 @@ const en = {
         }
     },
     textLayer: {
+        startHome: 'Make the text on my computer',
+        waitingForHome: 'waiting for your computer',
         stageExtract: 'examining pages',
         stageLayout: 'reading the layout',
         stagePage: 'reading the page',
@@ -811,7 +814,11 @@ const en = {
         makeFailed: 'Couldn’t make the text: {error}',
     },
     pdfPanel: {
-        notInstalled: 'This server can’t make text: Tesseract or the OCR environment (npm run ocr:setup) is not installed.',
+        where: 'Read it on',
+        placeHere: 'This server',
+        placeHome: 'My computer',
+        placeHomeOff: 'My computer (not connected now; starts when it is)',
+        notInstalled: 'This server can’t make text: the reading environment (Python) is not installed.',
         badRange: 'Choose a valid page range between 1 and {total}.',
         skippedOne: '1 page is already made at this level.',
         clearConfirm: 'Delete all the text made for this PDF, the searchable PDF and the EPUB made from it? The original PDF stays.',
@@ -862,6 +869,7 @@ const en = {
     },
     server: {
         model: {
+            pictureRefused: '{name} refused to draw this picture. You can try again or choose another model.',
             noDrawing: 'The model gave no usable drawing. You can try again.',
             accountsFull: 'At most {count} accounts of one company can be linked. Remove one first.',
             noAccount: 'This account is not linked.',
@@ -909,6 +917,7 @@ const en = {
         busy: 'The server is very busy right now; try again in a moment.',
         tooMany: 'Too many requests; try again in a moment.',
         noCharacter: 'Character not found.',
+        noImages: 'This account cannot make pictures. Choose a ChatGPT or Google AI Pro account.',
         noDrawing: 'There is no drawing in this style.',
         badScope: 'Invalid context scope.',
         noChat: 'Chat not found.',
@@ -1029,6 +1038,8 @@ const en = {
         accountFull: 'Your account’s storage limit has been reached (at most {size}).',
         corruptFile: 'The file is corrupt or does not match its extension.',
         noCover: 'This book has no cover.',
+        leaseLost: 'This book is no longer with this computer.',
+        noWorker: 'No home computer is set up on this server.',
         badOcrRequest: 'The text extraction request is not valid.',
         ocrAlreadyRunning: 'Text is already being extracted for this book.',
         badPagePart: 'This part of the page cannot be drawn.',
@@ -1170,6 +1181,7 @@ const en = {
         readArrows: 'Read along the arrows:'
     },
     atlas: {
+        classifyReview: 'Check the types and the books still unclear. Then press “{action}”.',
         wikiEntries: 'Wiki entries',
         looseBook: 'Unconnected book',
         looseBooks: 'Unconnected books',

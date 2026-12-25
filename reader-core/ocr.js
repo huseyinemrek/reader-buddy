@@ -2,7 +2,12 @@
 import { h, api, toast } from './ui.js';
 import { t } from '../frontend/src/i18n/index.js';
 
-export const STAGES = {
+/** What a waiting or running job is doing, in words. */
+export const progressOf = job => job.state === 'waiting'
+    ? t(job.place === 'home' ? 'textLayer.waitingForHome' : 'textLayer.jobQueued')
+    : `${t(STAGES[job.stage] || 'textLayer.stageOther')}${job.total ? ` · ${job.done} / ${job.total}` : ''}`;
+
+const STAGES = {
     extract: 'textLayer.stageExtract',
     page: 'textLayer.stagePage',
     layout: 'textLayer.stageLayout',
@@ -22,7 +27,7 @@ export function mountOcr(box, id, { getPage = () => 1, pages = 1, onready, askCo
         catch (error) { toast(error.message); }
     };
 
-    const buildForm = ({ text, job }) => {
+    const buildForm = ({ text, job, installed, home }) => {
         const page = Math.max(1, Math.min(pages, getPage()));
         const from = h('input', { type: 'number', min: '1', max: String(pages), value: String(page) });
         const to = h('input', { type: 'number', min: '1', max: String(pages), value: String(pages) });
@@ -32,6 +37,9 @@ export function mountOcr(box, id, { getPage = () => 1, pages = 1, onready, askCo
         const scope = h('select', { onchange: () => { range.hidden = scope.value !== 'range'; } },
             [['page', `${t('settings.scopeCurrent')} (${page})`], ['range', t('settings.scopeRange')], ['all', `${t('settings.scopeAll')} (${t('app.unitPage', { count: pages })})`]]
                 .map(([value, label]) => h('option', { value, selected: value === 'all' }, label)));
+        const where = h('select', {},
+            installed && h('option', { value: 'here' }, t('pdfPanel.placeHere')),
+            home && h('option', { value: 'home' }, t(home.ready ? 'pdfPanel.placeHome' : 'pdfPanel.placeHomeOff')));
         const statusMsg = h('p', { class: 'ocr-status', role: 'status', 'aria-live': 'polite' });
 
         const start = event => {
@@ -47,7 +55,7 @@ export function mountOcr(box, id, { getPage = () => 1, pages = 1, onready, askCo
                 picked = `${Math.min(a, b)}-${Math.max(a, b)}`;
             }
             statusMsg.textContent = '';
-            act({ method: 'POST', body: { pages: picked } });
+            act({ method: 'POST', body: { pages: picked, place: where.value } });
         };
 
         const clearText = async () => {
@@ -63,6 +71,7 @@ export function mountOcr(box, id, { getPage = () => 1, pages = 1, onready, askCo
             h('p', { class: 'ocr-intro' }, text ? t('pdfPanel.textReadyHint') : t('settings.textLayerIntro')),
             h('label', {}, t('settings.textLayerPages'), scope),
             range,
+            home && h('label', {}, t('pdfPanel.where'), where),
             statusMsg,
             h('button', { type: 'submit', class: 'mode-btn active ocr-submit' }, t('settings.startTextLayer')),
             h('div', { class: 'ocr-actions' },
@@ -81,16 +90,13 @@ export function mountOcr(box, id, { getPage = () => 1, pages = 1, onready, askCo
         const running = ['waiting', 'working'].includes(job?.state);
         if (!running) {
             if (seen && job?.state === 'done') { seen = false; toast(t('pdfPanel.doneToast')); onready?.(); }
-            box.replaceChildren(status.installed ? buildForm(status) : h('p', { class: 'ocr-intro' }, t('pdfPanel.notInstalled')));
+            box.replaceChildren(status.installed || status.home ? buildForm(status) : h('p', { class: 'ocr-intro' }, t('pdfPanel.notInstalled')));
             return;
         }
         seen = true;
         const part = job.total ? 100 * job.done / job.total : 0;
-        const label = job.state === 'waiting'
-            ? t('textLayer.jobQueued')
-            : `${t(STAGES[job.stage] || 'textLayer.stageOther')}${job.total ? ` · ${job.done} / ${job.total}` : ''}`;
         box.replaceChildren(
-            h('p', { class: 'ocr-status', role: 'status' }, label),
+            h('p', { class: 'ocr-status', role: 'status' }, progressOf(job)),
             h('span', { class: 'bar' }, h('i', { style: `width: ${part}%` })),
             h('p', { class: 'ocr-hint' }, t('pdfPanel.continueReading')),
             h('button', { type: 'button', class: 'mode-btn danger-btn', onclick: () => act({ method: 'DELETE' }) }, t('pdfPanel.stop'))

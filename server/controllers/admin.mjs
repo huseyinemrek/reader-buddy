@@ -61,13 +61,12 @@ export function createAdminController({ folder, auth, adminUsers, libraryFolderO
         if (!book) return null;
         const usage = await bookUsage(target, book);
         const open = libraries.get(uid);
+        ocr.forget(uid, bookId);
         if (open) {
-            ocr.cancel(open.ocrKey(bookId));
             open.store.removeBook(bookId);
             open.epubs.delete(bookId);
             await open.calls?.forgetBook(bookId);
         } else {
-            ocr.cancel(`${target} ${bookId}`);
             withStore(uid, store => store.removeBook(bookId));
         }
         for (const file of [book.file, book.text_file]) {
@@ -83,17 +82,8 @@ export function createAdminController({ folder, auth, adminUsers, libraryFolderO
     }
 
     function queueSummary() {
-        const counts = { pending: 0, processing: 0, completed: 0, failed: 0, installed: ocr.installed() };
-        for (const library of libraries.values()) {
-            for (const { id } of library.store.books()) {
-                const state = ocr.status(library.ocrKey(id))?.state;
-                if (state === 'waiting') counts.pending += 1;
-                else if (state === 'working') counts.processing += 1;
-                else if (state === 'done') counts.completed += 1;
-                else if (state === 'failed') counts.failed += 1;
-            }
-        }
-        return counts;
+        const { waiting = 0, working = 0, done = 0, failed = 0 } = ocr.counts();
+        return { pending: waiting, processing: working, completed: done, failed, installed: ocr.installed(), home: ocr.home() };
     }
 
     async function clearAccountFiles(uid) {
@@ -165,6 +155,7 @@ export function createAdminController({ folder, auth, adminUsers, libraryFolderO
             const deletedBooks = withStore(id, store => store.books().length) || 0;
             const freedBytes = await accountBytes(target);
             const open = libraries.get(id);
+            ocr.forget(id);
             if (open) { open.close(); libraries.delete(id); }
             await clearAccountFiles(id);
             accounts.markDeleted(id, { block: !keepAccess });

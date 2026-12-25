@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { fauxAccounts, startServer, makePdf, makeEpub } from './helpers.mjs';
 
@@ -259,6 +260,25 @@ test('the chat answers beside the book, shows its sources there, and its change 
     await page.$eval('#ai-chat-list .ai-chat-pick', button => button.click());
     await page.waitForSelector('.ai-inline-cite');
     assert.equal(await page.$eval('.ai-user', element => element.textContent), 'Lamba nerede?');
+    assert.deepEqual(problems, []);
+});
+
+test('words of a printed page are selected where they stand and copied, its links lead on, and reading aloud does not meet them', { skip }, async t => {
+    const { page, add, read, settled, where, problems } = await openSite(t), pdf = await PDFDocument.load(makePdf(PAGES)), first = pdf.getPage(0);
+    first.node.set(PDFName.of('Annots'), pdf.context.obj([{ Type: 'Annot', Subtype: 'Link', Rect: [60, 530, 200, 560], Border: [0, 0, 0], Dest: [pdf.getPage(6).ref, PDFName.of('Fit')] }, { Type: 'Annot', Subtype: 'Link', Rect: [60, 60, 200, 80], A: { S: 'URI', URI: PDFString.of('https://example.org/') } }]));
+    await read(await add('links.pdf', Buffer.from(await pdf.save())));
+    await page.waitForSelector('.printed-link');
+    assert.deepEqual(await page.$$eval('.printed:first-child .printed-link', links => links.map(link => link.getAttribute('href'))), ['#page-7', 'https://example.org/']);
+    // The first line of the page, from its left end to its right one: it starts at 60 of 420 points across and 510 of 600 up.
+    const sheet = await (await page.$('.printed')).boundingBox(), x = part => sheet.x + part * sheet.width, y = sheet.y + sheet.height * (1 - 513 / 600);
+    await page.mouse.move(x(61 / 420), y); await page.mouse.down(); await page.mouse.move(x(200 / 420), y, { steps: 5 }); await page.mouse.up();
+    const chosen = await page.evaluate(() => getSelection().toString());
+    assert.ok(chosen.length > 20 && PAGES[0][1][0].startsWith(chosen), chosen);
+    assert.equal(await page.$eval('.page-words', host => host.textContent + (host.shadowRoot ? 'open' : '')), '', 'the words are closed away from what goes through the page');
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await page.click('.printed-link');
+    await settled();
+    assert.match(await where(), /7 \/ 12/u);
     assert.deepEqual(problems, []);
 });
 

@@ -180,7 +180,7 @@ export class AcpClient {
     async spawnAndInit(signal) {
         const cmd = findAgy(this.options.command);
         if (!cmd) throw new Error(say('en', 'server.noAgy'));
-        const [bin, ...prefix] = cmd, home = this.options.home, agentDir = home && await ensureAgentDir(home);
+        const [bin, ...prefix] = cmd, home = this.options.home, agentDir = home && !this.options.ownTools && await ensureAgentDir(home);   // (our agent has no tools; agy's own has the one that paints)
         const args = this.options.args || [...prefix, 'acp', '--stdio', '--sandbox', '--disable-telemetry', ...(home ? ['--gemini-dir', path.join(home, '.gemini')] : []), '--app-data-dir', 'antigravity-cli', ...(agentDir ? ['--add-dir', agentDir, '--agent', 'reader'] : [])];
         const child = spawn(bin, args, { cwd: this.options.cwd || process.cwd(), env: this.options.env || (home ? isolatedEnv(home) : process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false });
         this.child = child;

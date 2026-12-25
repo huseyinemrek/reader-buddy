@@ -24,6 +24,9 @@ export function createReadingRouter({ controller, limits }) {
     router.route('/api/books/:id/files/*')
         .get(handle(controller.getFile))
         .all(methodNotAllowed);
+    router.route('/api/books/:id/pages/:number/words')
+        .get(handle(controller.getWords))
+        .all(methodNotAllowed);
     router.route('/api/books/:id/pages/:number')
         .get(handle(controller.getPage))
         .all(methodNotAllowed);

@@ -109,7 +109,7 @@ export function createBooksController(quota = null) {
             const { id } = req.params;
             const { store, folder, ocr } = req.library;
             const book = req.library.find(id);
-            ocr.cancel(req.library.ocrKey(id));
+            ocr.forget(req.library.reader, id);
             store.removeBook(id);
             req.library.epubs.delete(id);
             await req.library.calls?.forgetBook(id);

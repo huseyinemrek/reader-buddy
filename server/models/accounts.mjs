@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { Refusal } from '../http.mjs';
 
 export const LOCAL_READER = 'local';
+/** The folder with the library of one reader; without sign-in there is one library, in `folder` itself. */
+export const libraryFolder = (folder, reader) => reader === LOCAL_READER ? folder : path.join(folder, 'accounts', crypto.createHash('sha256').update(reader).digest('hex').slice(0, 32));
 const SEEN_INTERVAL_MS = 10 * 60 * 1000;
 
 export function validUid(uid) {
