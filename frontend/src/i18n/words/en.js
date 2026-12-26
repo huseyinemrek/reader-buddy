@@ -199,6 +199,8 @@ const en = {
         bgOuter: 'Background color (outside)',
         bgPage: 'Page color (inside)',
         textColor: 'Text color',
+        hexCode: 'HEX color code',
+        pickFromScreen: 'Pick color from screen',
         fontFamily: 'Font',
         fontOriginal: 'The book’s own font',
         fontInter: 'Inter (modern)',

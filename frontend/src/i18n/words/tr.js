@@ -199,6 +199,8 @@ const tr = {
         bgOuter: 'Arkaplan Rengi (Dış Kısım)',
         bgPage: 'Sayfa Rengi (İç Kısım)',
         textColor: 'Yazı Rengi',
+        hexCode: 'HEX renk kodu',
+        pickFromScreen: 'Ekrandan renk al',
         fontFamily: 'Yazı Tipi',
         fontOriginal: 'Kitabın Orijinal Fontu',
         fontInter: 'Inter (Modern)',

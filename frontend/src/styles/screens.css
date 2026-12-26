@@ -114,6 +114,7 @@
 
     .modal-card,
     dialog.reader-modal[open],
+    .color-tray,
     .loader-spinner,
     .tts-toggle .icon {
         animation: none;

@@ -162,6 +162,7 @@ export class Reader {
         this.tocSidebar.fill();
         this.settingsSidebar.mount(panel(values => this.restyle(values), {
             pdf: this.pages > 0, bookId: id, bookTitle: facts.title, pages: this.pages,
+            isPrinted: () => this.printed,
             getPage: () => this.currentPdfPage(), linkReturn: this.returnSetting, askConfirm, signal,
             onOcrReady: () => { if (!signal.aborted) openPlace({ book: id, section: this.currentPdfPage() - 1, quote: '', anew: true }); },
             onDelete: () => this.deleteBook()

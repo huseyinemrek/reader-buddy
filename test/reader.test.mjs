@@ -198,16 +198,35 @@ test('the page has its own colour, and every setting of the look works and stays
     assert.notEqual(await style('.text', 'backgroundColor'), await style('body', 'backgroundColor'));
     await click('Ayarlar');
     for (const [label, value] of [['Yazı Boyutu', '30'], ['Satır Aralığı', '1.5'], ['Paragraf Aralığı', '3'], ['Kenar Boşluğu', '30'], ['Sayfa Genişliği', '600'], ['Yazı Tipi', 'system']]) await set(label, value);
+    await click('Sayfa Rengi (İç Kısım)');
+    await page.waitForSelector('.color-tray:not([hidden]) hex-color-picker');
+    await page.evaluate(() => {
+        const picker = document.querySelector('.color-tray:not([hidden]) hex-color-picker');
+        picker.dispatchEvent(new CustomEvent('color-changed', { detail: { value: '#f4ecd8' } }));
+    });
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#f4ecd8');
+    await page.click('.color-tray:not([hidden]) button.color-swatch[data-hex="#333333"]');
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#333333');
     await choose('left');
     const look = async () => [await style('.text', 'fontSize'), await style('.text', 'lineHeight'), await style('.text', 'paddingLeft'), await style('.text', 'maxWidth'), await style('.text p + p', 'marginTop'), await page.evaluate(() => document.documentElement.dataset.align)];
     assert.deepEqual(await look(), ['30px', '45px', '30px', '600px', '90px', 'left']);
     await read(book);
     assert.deepEqual(await look(), ['30px', '45px', '30px', '600px', '90px', 'left']);
-    await click('Ayarlar'); await page.select('[aria-label="PDF Görünümü"]', 'original'); await page.keyboard.press('Escape');
+    await click('Ayarlar'); await page.select('[aria-label="PDF Görünümü"]', 'original');
+    assert.deepEqual(await page.evaluate(() => ({
+        fontHidden: document.querySelector('[aria-label="Yazı Tipi"]').closest('.setting-group').hidden,
+        sizeHidden: document.querySelector('[aria-label="Yazı Boyutu"]').closest('.setting-group').hidden,
+        pageColorHidden: document.querySelector('[aria-label="Sayfa Rengi (İç Kısım)"]').closest('.setting-group').hidden,
+        inkColorHidden: document.querySelector('[aria-label="Yazı Rengi"]').closest('.setting-group').hidden,
+        outerColorHidden: document.querySelector('[aria-label="Arkaplan Rengi (Dış Kısım)"]').closest('.setting-group').hidden,
+        pdfViewHidden: document.querySelector('[aria-label="PDF Görünümü"]').closest('.setting-group').hidden,
+    })), { fontHidden: true, sizeHidden: true, pageColorHidden: true, inkColorHidden: true, outerColorHidden: false, pdfViewHidden: false });
+    await page.keyboard.press('Escape');
     await settled();
     await page.$eval('.originals', element => { element.scrollTop = element.scrollHeight; });
     await page.waitForFunction(() => document.querySelector('.where').textContent.includes('12 / 12'));
     await click('Ayarlar'); await page.select('[aria-label="PDF Görünümü"]', 'text');
+    assert.equal(await page.$eval('[aria-label="Yazı Tipi"]', el => el.closest('.setting-group').hidden), false);
     await page.waitForFunction(() => document.querySelector('.where').textContent.includes('12 / 12'));
     assert.deepEqual(problems.filter(problem => !/fonts\.g/u.test(problem)), []);
 });
