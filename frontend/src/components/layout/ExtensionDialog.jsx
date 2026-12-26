@@ -26,7 +26,7 @@ export function ExtensionDialog({ onClose }) {
                     <li>{richParts('extension.step3', { mode: <strong>{t('extension.developerMode')}</strong> })}</li>
                     <li>{richParts('extension.step4', { load: <strong>{t('extension.loadUnpacked')}</strong>, folder: <strong>reader-extension</strong> })}</li>
                     <li>{richParts('extension.step5', { shortcut: <strong>Alt+P</strong> })}</li>
-                    <li>{richParts('extension.step6', { options: <em>{t('extension.options')}</em>, origin: <code>{location.origin}</code> })}</li>
+                    <li>{t('extension.step6')}</li>
                 </ol>
                 <p className="extension-hint">
                     <strong>{t('extension.updateLabel')}</strong> {t('extension.updateNote')}

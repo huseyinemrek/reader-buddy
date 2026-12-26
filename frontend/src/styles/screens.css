@@ -1,4 +1,6 @@
 /* What changes on small screens, in print and without motion. */
+/* The strip that opens the book bar waits for a mouse: a finger just under the bottom buttons would meet it instead of them. */
+@media (hover: none) { .nav-hit { display: none; } }
 @media (max-width: 768px) {
     /* Library & Chat on mobile */
     .top { flex-wrap: wrap; }
@@ -29,12 +31,16 @@
         top: auto;
         bottom: 72px;
         width: calc(100% - 28px);
-        padding: 6px 10px;
-        grid-template-columns: auto 1fr;
+        padding: 4px 8px;
+        display: flex;
+        justify-content: space-between;
+        gap: 0;
     }
 
     .head .title { display: none; }
-    .head .nav-actions { justify-self: end; gap: 4px; }
+    /* A fingertip wide each, and spread over the whole bar. */
+    .head .nav-actions { display: contents; }
+    .head .icon-btn { width: 48px; height: 48px; }
     .nav-hit { top: auto; bottom: 0; }
 
     .sidebar { width: 100vw; max-width: none; }

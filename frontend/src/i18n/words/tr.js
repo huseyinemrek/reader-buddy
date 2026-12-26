@@ -129,8 +129,7 @@ const tr = {
         step4: '{load}\'ye basıp çıkardığınız {folder} klasörünü seçin.',
         loadUnpacked: 'Paketlenmemiş öğe yükle',
         step5: 'Yapboz (Uzantılar) menüsünden turuncu kulaklığı sabitleyin. Okumak için düğmeye ya da {shortcut}\'ye basın.',
-        step6: 'İsteğe bağlı: eklentinin {options} sayfasında sunucu olarak {origin} girip hesabınızla bağlanırsanız bu sitenin sesleri kullanılır.',
-        options: 'Seçenekler',
+        step6: 'Bu siteyi yenileyin. Artık sayfaları okurken sesler sunucudan değil, sizin bilgisayarınızdan istenir; aynı anda çok kişi dinleyebilir. Edge’de bu, eklenti olmadan da böyledir.',
         updateLabel: 'Güncelleme:'
     },
     reader: {
@@ -1332,7 +1331,7 @@ const tr = {
         cannotRead: 'Bu sayfa sesli okunamıyor: {error}',
         optionsTitle: 'Reader Sesli Okuma — Seçenekler',
         heading: 'Reader Sesli Okuma',
-        intro: 'Bir Reader sunucusu bağlarsanız eklenti, uygulamadaki gibi sunucunun TTS API seslerini de sunar (Chrome’da da doğal sesler). Bağlamazsanız doğrudan Edge sesleri veya tarayıcının kendi sesleri kullanılır.',
+        intro: 'Sesler doğrudan sizin bilgisayarınızdan istenir. Bir Reader sunucusu bağlarsanız, Microsoft yanıt vermediğinde sesi o sunucu ister.',
         serverAddress: 'Sunucu adresi',
         addressPlaceholder: 'http://localhost:3500',
         connect: 'Bağlan',

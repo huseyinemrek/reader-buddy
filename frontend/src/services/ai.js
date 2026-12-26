@@ -35,7 +35,6 @@ export async function fetchCharacterFace(id, style, face, version, signal) {
 }
 
 export const fetchSpeechVoices = () => api('/speech/voices');
-export const fetchSpeechAudio = (text, voice, signal) => api('/speech', { method: 'POST', body: { text, voice }, signal });
 
 export const fetchCalls = () => api('/calls');
 export const streamCall = (id, options = {}) => stream(`/calls/${encodeURIComponent(id)}`, options);

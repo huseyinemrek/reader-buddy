@@ -7,7 +7,7 @@ export const escape = value => String(value).toWellFormed().replace(/[\u0000-\u0
 /** Whether `latex` sets one thing above, under or at the foot of another, which plain words cannot. */
 export const binds = latex => /<(?:msu[bp]|msubsup|munder|mover|munderover|mfrac|msqrt|mroot)>(?!<mrow><\/mrow>)/u.test(katex.renderToString(latex, { output: 'mathml', throwOnError: false, trust: false }));
 /** The letters and signs `latex` sets, in a row; null when it cannot be set at all. */
-export const setText = latex => { try { return katex.renderToString(latex, { output: 'mathml', throwOnError: true, trust: false }).replace(/<annotation.*?<\/annotation>|<[^>]*>/gsu, ''); } catch { return null; } };
+export const setText = latex => { try { return katex.renderToString(latex, { output: 'mathml', throwOnError: true, trust: false }).replace(/<annotation.*?<\/annotation>|<[^>]*>/gsu, '').replace(/&(lt|gt|amp);/gu, (_, sign) => ({ lt: '<', gt: '>', amp: '&' })[sign]); } catch { return null; } };
 
 /** KaTeX puts whole expressions into <mi> and <mo>, which only hold letters: a browser then sets what stands under them beside them. */
 function grouped(mathml) {

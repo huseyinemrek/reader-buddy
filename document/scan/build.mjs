@@ -84,25 +84,33 @@ function inlinesOf(rows, { usual, black, broken }, kept = {}) {
     });
     return runs.map(({ colour, ...run }) => ({ ...run, ...(colour && { colour: hex(colour) }) }));
 }
-const letters = text => text.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, ''), SIGNS = { '′': "'", '’': "'", '∗': '*', '⋆': '*', '−': '-', '∣': '|' }, signs = text => [...text.replace(/[\p{L}\p{N}\s\p{Cf}]/gu, '')].map(sign => SIGNS[sign] || sign);
+const letters = text => text.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, ''), SIGNS = { '′': "'", '’': "'", '∗': '*', '⋆': '*', '−': '-', '–': '-', '∣': '|' }, signs = text => [...text.normalize('NFKD').replace(/[\p{L}\p{N}\s\p{Cf}]/gu, '')].map(sign => SIGNS[sign] || sign);
 /** Whether a formula has the letters of the words, and no sign that nobody else saw there. */
 const sameLetters = (latex, words) => { const said = words.map(({ text }) => text).join(''), set = setText(latex) ?? '', seen = signs(said); return letters(set) === letters(said) && signs(set).every(sign => seen.includes(sign)); };
 /** Whether what the formula reader made of a region stands, and not the words read there: they say the same, or it is the surer reading. */
 const isRead = ({ label, latex, sure }, words) => label === 'formula' && latex && setText(latex) !== null && !words.some(word => word.latex) && (!words.length || sameLetters(latex, words) || sure > words.reduce((sum, { score }) => sum + score, 0) / words.length);
 /** A page whose lines have the formulas in them as LaTeX, in place of the words the recogniser made of them. */
 function withFormulas(page) {
-    const lines = [...page.lines], done = new Set(), regions = [];
+    const done = new Set(), regions = [];
+    let { lines } = page;
     for (const region of page.regions.filter(({ inline }) => inline).sort((a, b) => b.score - a.score)) {
-        const { box, latex } = region, at = lines.findIndex(line => !line.turned && !line.rtl && box[2] > line.box[0] && box[0] < line.box[2] && middle(box)[1] > line.box[1] && middle(box)[1] < line.box[3]), line = lines[at];
-        if (!line) continue;
+        // What was read apart and lies in it whole (an integral's ends, a fraction's halves) is a piece of it, no line of the text.
+        const { box, latex } = region, over = lines.filter(line => line.box[0] < box[2] && line.box[2] > box[0]), crosses = line => !line.turned && !line.rtl && middle(box)[1] > line.box[1] && middle(box)[1] < line.box[3];
+        const inside = over.filter(line => line.words.every(word => holds(box, word.box))), pieces = over.some(line => crosses(line) && !inside.includes(line)) ? inside : [], whole = over.filter(line => !pieces.includes(line));
+        const parts = whole.filter(crosses).sort((a, b) => a.box[0] - b.box[0]);
+        if (!parts.length) continue;
         done.add(region);
-        if (lines.filter(other => holds([other.box[0], box[1], other.box[2], box[3]], other.box) && other.box[0] < box[2] && other.box[2] > box[0]).length > 1) continue;   // over several lines nothing stands in a line
+        if (rowsOf(whole.filter(line => parts.includes(line) || middle(line.box)[1] > box[1] && middle(line.box)[1] < box[3])).length > 1) continue;   // over several lines nothing stands in a line
+        // The line it cut in two is one again.
+        const line = parts.length > 1 ? { ...parts[0], text: parts.map(({ text }) => text).join(' '), words: parts.flatMap(({ words }) => words), box: [parts[0].box[0], Math.min(...parts.map(({ box }) => box[1])), parts.at(-1).box[2], Math.max(...parts.map(({ box }) => box[3]))] } : parts[0];
         let touched = line.words.filter(word => holds(box, word.box));
         // Its box may end within a word that it has read to the end.
         const next = line.words[line.words.indexOf(touched.at(-1)) + 1];
         if (touched.length && next && latex && sameLetters(latex, [...touched, next])) touched = [...touched, next];
         // It stands within a longer word, or says nothing the words do not: then they stay as they were read.
-        if (!isRead(region, touched) || !binds(latex) || !touched.length && line.words.some(word => holds(word.box, box))) continue;
+        // Words that stand one above the other cannot say how: there only the formula reader does.
+        const stacked = rowsOf(pieces).length > 1 && latex && setText(latex) !== null && !touched.some(word => word.latex);
+        if (!stacked && !isRead(region, touched) || !binds(latex) || !touched.length && line.words.some(word => holds(word.box, box))) continue;
         let from = 0;
         const places = line.words.map(word => { const start = Math.max(from, line.text.indexOf(word.text, from)); from = start + word.text.length; return [start, from]; });
         const first = touched.length ? line.words.indexOf(touched[0]) : line.words.filter(word => word.box[0] < box[0]).length, last = first + touched.length;
@@ -111,7 +119,8 @@ function withFormulas(page) {
         const ends = touched.length ? /[.,;:]*$/u.exec(line.text.slice(start, end))[0] : '', after = ends && !/[.,;:]\s*$/u.test(latex) ? [{ ...touched.at(-1), text: ends, height: 0, box: [box[2], box[1], box[2] + 1, box[3]] }] : [];
         if (after.length) end -= ends.length;
         const text = touched.length ? line.text.slice(start, end) : latex, gap = touched.length ? '' : ' ';
-        lines[at] = { ...line, text: `${line.text.slice(0, start)}${gap}${text}${gap}${line.text.slice(end)}`, words: [...line.words.slice(0, first), { text, latex, score: 1, box }, ...after, ...line.words.slice(last)] };
+        const read = { ...line, text: `${line.text.slice(0, start)}${gap}${text}${gap}${line.text.slice(end)}`, words: [...line.words.slice(0, first), { text, latex, score: 1, box }, ...after, ...line.words.slice(last)] };
+        lines = lines.flatMap(other => other === parts[0] ? [read] : parts.includes(other) || pieces.includes(other) ? [] : [other]);
     }
     for (const region of page.regions) if (!done.has(region)) regions.push({ ...region, read: isRead(region, page.lines.filter(line => holds(region.box, line.box))) });
     return { ...page, lines, regions };

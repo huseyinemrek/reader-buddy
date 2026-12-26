@@ -15,7 +15,7 @@ import { Companion } from '../../ai/companion.mjs';
 import { WikiWork } from '../../ai/wiki/work.mjs';
 import { createVault } from '../../ai/vault/search.mjs';
 
-const ENGINE = 29;   // rises when books must be read anew
+const ENGINE = 31;   // rises when books must be read anew
 const HTML_BOOK_EXT = /\.(?:html|htm|htmlz|zip)$/iu;
 export const NO_COVER = '-';   // the reader took the cover away
 

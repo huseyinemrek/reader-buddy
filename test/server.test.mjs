@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readWaiting } from '../worker/home.mjs';
+import { createAuth } from '../server/middleware/auth.mjs';
 import { createApp } from '../server/app.mjs';
 import { importAccounts } from '../server/services/import.mjs';
 import { libraryFolder, openAccounts } from '../server/models/accounts.mjs';
@@ -13,6 +14,22 @@ import { startServer, makePdf, makeEpub } from './helpers.mjs';
 
 const PDF = makePdf([[['A Small Book', 60, 520, 20], ['It has one page and two lines of text that say very little,', 60, 480], ['and then it ends.', 60, 466]]]);
 const place = { block: 'b1', char: 3 };
+
+test('without sign-in the site opens by the address of this computer only when the home network is let in', async t => {
+    t.mock.method(os, 'networkInterfaces', () => ({ wifi: [{ family: 'IPv4', internal: false, address: '192.168.0.15' }] }));
+    const allowed = env => {
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-home-')), auth = createAuth({ folder, env });
+        t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+        return ['localhost:3500', '192.168.0.15:3500', '192.168.0.16:3500', 'elsewhere.example'].map(auth.hostAllowed);
+    };
+    assert.deepEqual(allowed({}), [true, false, false, false]);
+    assert.deepEqual(allowed({ HOME_NETWORK: 'true' }), [true, true, false, false]);
+});
+
+test('a page may ask Microsoft for its voice, which Edge does by itself', async t => {
+    const server = await startServer(t), page = await fetch(server.site);
+    assert.match(page.headers.get('content-security-policy'), /connect-src 'self' wss:\/\/speech\.platform\.bing\.com/u);
+});
 
 test('a PDF is read once and opens as text, pictures of its pages and an EPUB', async t => {
     const { call, folder } = await startServer(t), { status, json: book } = await call('POST', '/books?name=kucuk_kitap.pdf', PDF);

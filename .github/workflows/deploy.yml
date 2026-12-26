@@ -1,0 +1,50 @@
+# Tests every push to main, and puts it in place on the server when they pass. The secrets are named in deploy/README.md.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm   # the server's own processor: what is tested here is what runs there
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm --prefix frontend ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test   # without a browser here, so the tests that need one are skipped
+
+      - name: Put it in place
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${VPS_HOST:?}" "${VPS_USER:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          umask 077
+          files=$(mktemp -d); trap 'rm -rf -- "$files"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$files/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$files/known_hosts"
+          remote='set -euo pipefail; umask 022; release=$(mktemp -d); trap "rm -rf -- $release" EXIT
+            tar -xzf - -C "$release"; sudo -n bash "$release/deploy/install.sh" "$release"'
+          tar -czf - --exclude=./.git --exclude=./frontend/node_modules . | ssh -F /dev/null -i "$files/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$files/known_hosts" \
+            -- "$VPS_USER@$VPS_HOST" "bash -c $(printf '%q' "$remote")"

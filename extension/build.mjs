@@ -1,4 +1,4 @@
-// Copies shared reader modules (aloud, spoken, text, fold, ui, bridge, api, i18n, words) and pdfjs-dist into
+// Copies shared reader modules (SHARED_SOURCES) and pdfjs-dist into
 // extension/core/ for unpacked development, and builds the installable /reader-extension.zip in memory.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -13,7 +13,7 @@ const extensionDir = fileURLToPath(new URL('./', import.meta.url));
 const READER_CORE_DIR = fileURLToPath(new URL('../reader-core/', import.meta.url));
 const FRONTEND_SRC_DIR = fileURLToPath(new URL('../frontend/src/', import.meta.url));
 const SHARED_SOURCES = [
-    { from: READER_CORE_DIR, files: ['aloud.js', 'spoken.js', 'text.js', 'fold.js', 'ui.js', 'bridge.js'] },
+    { from: READER_CORE_DIR, files: ['aloud.js', 'voice.js', 'edge-speech.js', 'sec-ms-gec.js', 'spoken.js', 'text.js', 'fold.js', 'ui.js', 'bridge.js'] },
     { from: path.join(FRONTEND_SRC_DIR, 'services'), files: ['api.js'] },
     { from: path.join(FRONTEND_SRC_DIR, 'i18n'), files: ['index.js'], names: ['i18n.js'] },
     { from: path.join(FRONTEND_SRC_DIR, 'i18n/words'), files: ['tr.js', 'en.js'], to: 'words/' }
@@ -24,6 +24,7 @@ const SHARED_FILES = SHARED_SOURCES.flatMap(({ from, files, names = files, to = 
 // Rewrites monorepo-relative imports so bundled modules resolve cleanly inside flat extension/core/.
 const CORE_IMPORT_REWRITES = {
     'aloud.js': [['../frontend/src/i18n/index.js', './i18n.js']],
+    'edge-speech.js': [['../frontend/src/i18n/index.js', '../words.js']],
     'ui.js': [['../frontend/src/services/api.js', './api.js']],
     'i18n.js': [['../services/api.js', './api.js']],
     'api.js': [['../i18n/index.js', './i18n.js']]
@@ -203,37 +204,27 @@ function assembleZip(compressedEntries) {
     return Buffer.concat([...local, ...central, end]);
 }
 
-/** Builds the installable zip in memory without mutating extension/core/ on disk. */
-export async function buildExtensionZipAsync() {
-    const sources = collectExtensionSources();
-    const compressed = await Promise.all(sources.map(async ({ name, full, data: inline, coreFile }) => {
-        const raw = inline ?? await readFile(full);
-        const data = coreFile ? rewriteCoreImports(coreFile, raw) : raw;
-        const deflated = await deflateRawAsync(data, { level: 9 });
-        const stored = deflated.length >= data.length;
-        return { name: `${ZIP_FOLDER}/${name}`, data, body: stored ? data : deflated, stored };
-    }));
-    return assembleZip(compressed);
-}
+const packed = async ({ name, full, data: inline, coreFile }) => {
+    const raw = inline ?? await readFile(full), data = coreFile ? rewriteCoreImports(coreFile, raw) : raw;
+    const deflated = await deflateRawAsync(data, { level: 9 }), stored = deflated.length >= data.length;
+    return { name: `${ZIP_FOLDER}/${name}`, data, body: stored ? data : deflated, stored };
+};
+let entries = null;
 
-/** Synchronous variant for CLI usage: updates extension/core/ and returns the zip buffer. */
-export function buildExtensionZip() {
-    buildExtension();
-    const sources = collectExtensionSources();
-    const compressed = sources.map(({ name, full, data: inline, coreFile }) => {
-        const raw = inline ?? readFileSync(full);
-        const data = coreFile ? rewriteCoreImports(coreFile, raw) : raw;
-        const deflated = zlib.deflateRawSync(data, { level: 9 });
-        const stored = deflated.length >= data.length;
-        return { name: `${ZIP_FOLDER}/${name}`, data, body: stored ? data : deflated, stored };
-    });
-    return assembleZip(compressed);
+/** The installable zip, in memory. `host` is the site it is taken from, the only one whose pages may ask it for a voice. */
+export async function buildExtensionZipAsync(host = '') {
+    entries ||= Promise.all(collectExtensionSources().map(packed)).catch(error => { entries = null; throw error; });
+    if (!/^[\w.-]+(:\d+)?$/u.test(host)) return assembleZip(await entries);
+    const manifest = JSON.parse(await readFile(path.join(extensionDir, 'manifest.json'), 'utf8'));
+    manifest.externally_connectable = { matches: [`http://${host}/*`, `https://${host}/*`] };
+    const own = await packed({ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) });
+    return assembleZip((await entries).map(entry => (entry.name === own.name ? own : entry)));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const zipArg = process.argv.slice(2).find(arg => arg.startsWith('--zip='))?.slice(6);
     if (zipArg) {
-        const archive = buildExtensionZip();
+        const archive = await buildExtensionZipAsync();
         writeFileSync(zipArg, archive);
         console.log(`${zipArg}: ${(archive.length / 1024 / 1024).toFixed(1)} MB`);
     } else {

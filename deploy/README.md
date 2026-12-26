@@ -10,7 +10,9 @@ The server needs Node.js 22.13 or newer in `/opt/reader/node`, a user `reader`, 
 | `OCR_PYTHON` | Python with `document/scan/requirements.txt`, to read scanned books on the server itself |
 | `WORKER_SECRET` | At least 32 random characters: lets a home computer read books for the server |
 
-Build a release and put it in place:
+Every push to `main` is tested and put in place by `.github/workflows/deploy.yml`. It needs four secrets of the repository: `VPS_HOST`, `VPS_USER` (may use `sudo` without a password), `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS` (the server's line from `ssh-keyscan`).
+
+By hand, build a release on the server and put it in place:
 
 ```sh
 npm ci --omit=dev

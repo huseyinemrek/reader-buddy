@@ -1,7 +1,8 @@
 // Character speech synthesis playback queue via /api/speech with Web Audio loudness metering.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getLanguage, onLanguage, t } from '../i18n/index.js';
-import { fetchSpeechAudio, fetchSpeechVoices } from '../services/ai.js';
+import { soundOf } from '../../../reader-core/voice.js';
+import { fetchSpeechVoices } from '../services/ai.js';
 import { isNativeFor, resolveVoice, speaksLanguage, speechPieces, spokenText } from './characterVoice.js';
 import { useLocale } from './useLocale.js';
 
@@ -94,7 +95,7 @@ export function useCharacterVoice({ onError = () => {}, onBeforeSpeak = () => {}
         setSpeakingKey(messageKey);
 
         const requestPiece = async piece => {
-            const answer = await fetchSpeechAudio(piece, voice, signal);
+            const answer = await soundOf(piece, voice, signal);
             signal.throwIfAborted();
             if (!answer?.audio) return null;
             return audio.context.decodeAudioData(decodeBase64(answer.audio));

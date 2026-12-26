@@ -1,4 +1,5 @@
 // Reading aloud: from a word on, paragraph after paragraph, with the word and its paragraph marked and kept in view.
+import { soundOf } from './voice.js';
 import { h, api, icon, kept, toast } from './ui.js';
 import { t, locale } from '../frontend/src/i18n/index.js';
 import { guessLanguage, stretches, voiceName } from './spoken.js';
@@ -7,13 +8,13 @@ import { letterAt, light, rangeOf } from './text.js';
 const AHEAD = 4, SPEEDS = Array.from({ length: 36 }, (_, i) => Number((0.5 + i * 0.1).toFixed(1)));
 let serverVoicesCache = null;
 
-/** The voices of the server: asked for word by word and played as one file, so any speed is there at once. */
+/** The voices of Microsoft, as the server lists them: asked for word by word and played as one file, so any speed is there at once. */
 class ServerVoice {
     constructor(name, signal) { this.name = name; this.signal = signal; }
     prepare(text) {
         const timeout = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(60000) : null;
         const signal = timeout && typeof AbortSignal?.any === 'function' ? AbortSignal.any([this.signal, timeout]) : this.signal;
-        const sound = api('/speech', { method: 'POST', body: { text, voice: this.name }, signal });
+        const sound = soundOf(text, this.name, signal);
         sound.catch(() => { /* Told when its turn comes. */ });
         return sound;
     }

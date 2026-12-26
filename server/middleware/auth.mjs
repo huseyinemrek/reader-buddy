@@ -1,6 +1,7 @@
 // Sign-in, Firebase ID token verification, signed HttpOnly asset cookies, and Express auth middlewares.
 import crypto from 'node:crypto';
 import https from 'node:https';
+import os from 'node:os';
 import { Refusal } from '../http.mjs';
 import { LOCAL_READER, openAccounts, validUid } from '../models/accounts.mjs';
 
@@ -8,6 +9,8 @@ export { LOCAL_READER, validUid };
 const ASSET_COOKIE = 'reader_assets';
 const ASSET_SESSION_MS = 3 * 60 * 60 * 1000;
 
+/** The addresses of this computer on its networks: a page of another site cannot take one of them as its name. */
+export const ownAddresses = () => Object.values(os.networkInterfaces()).flat().filter(({ family, internal }) => family === 'IPv4' && !internal).map(({ address }) => address);
 const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/iu;
 const GOOGLE_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const MAX_VERIFIED_CACHE = 10000;
@@ -93,6 +96,7 @@ export function createAuth({ folder, env = process.env, firebaseConfig, projectI
         try { const parsed = new URL(originText); publicHost = parsed.host.toLowerCase(); normalizedOrigin = parsed.origin; } catch { /* Ignored when malformed. */ }
     }
 
+    const homeNetwork = !enabled && env.HOME_NETWORK === 'true';
     const accounts = openAccounts(folder, { now, seenInterval }), verified = new Map();
     const sign = payload => crypto.createHmac('sha256', accounts.assetSecret).update(payload).digest('base64url');
     const secureFlag = request => Boolean(request?.socket?.encrypted || request?.headers?.['x-forwarded-proto'] === 'https' || normalizedOrigin?.startsWith('https://'));
@@ -156,7 +160,7 @@ export function createAuth({ folder, env = process.env, firebaseConfig, projectI
     return {
         enabled, projectId: resolvedProjectId, publicOrigin: normalizedOrigin, accounts, isAdmin,
         clientConfig: () => (enabled && config ? config : { configured: false }),
-        hostAllowed: host => LOCAL_HOST.test(host) || Boolean(enabled && publicHost && host.toLowerCase() === publicHost),
+        hostAllowed: host => LOCAL_HOST.test(host) || (homeNetwork && ownAddresses().includes(host.replace(/:\d+$/u, ''))) || Boolean(enabled && publicHost && host.toLowerCase() === publicHost),
         requireAdmin,
         middleware,
         adminMiddleware,

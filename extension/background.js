@@ -16,8 +16,8 @@ async function ensureSpeechDocument() {
         if (typeof chrome.offscreen.hasDocument === 'function' && await chrome.offscreen.hasDocument()) return;
         await chrome.offscreen.createDocument({
             url: 'speech.html',
-            reasons: ['AUDIO_PLAYBACK'],
-            justification: 'Reader TTS API audio playback'
+            reasons: ['AUDIO_PLAYBACK', 'BLOBS'],   // for playback alone it is closed after 30 silent seconds, also amid a request
+            justification: 'Reader TTS API requests and audio playback'
         });
     } catch (error) {
         if (!/single offscreen document/iu.test(error.message)) throw error;
@@ -34,6 +34,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         serverToken().then(sendResponse, error => sendResponse({ error: error.message }));
         return true;
     }
+});
+
+// The reader's own site, the only one the manifest lets in, has its voices asked for from this computer: by the speech
+// page, as Chrome does not apply rules.json to what a service worker asks.
+chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+    if (message?.op !== 'sound') return;
+    ensureSpeechDocument().then(() => chrome.runtime.sendMessage({ op: 'sound', text: String(message.text), voice: String(message.voice) }))
+        .then(sendResponse, error => sendResponse({ error: error.message }));
+    return true;
 });
 
 async function run(tab, command) {

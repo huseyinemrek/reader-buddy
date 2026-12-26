@@ -337,8 +337,9 @@ test('auth mode sets CSP and COOP headers required for Firebase Google Sign-In p
         assert.equal(csp, AUTH_POLICY, pathname);
         assert.match(csp, /script-src 'self' https:\/\/www\.gstatic\.com https:\/\/apis\.google\.com/u);
         assert.match(csp, /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/accounts\.google\.com/u);
-        assert.match(csp, /connect-src 'self' https:\/\/identitytoolkit\.googleapis\.com https:\/\/securetoken\.googleapis\.com https:\/\/www\.googleapis\.com/u);
+        assert.match(csp, /connect-src 'self' wss:\/\/speech\.platform\.bing\.com https:\/\/identitytoolkit\.googleapis\.com https:\/\/securetoken\.googleapis\.com https:\/\/www\.googleapis\.com/u);
         assert.match(csp, /img-src 'self' data: blob:/u);
+        assert.equal(csp.match(/connect-src/gu).length, 1, 'a second one would be ignored');
         assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups', pathname);
     }
 

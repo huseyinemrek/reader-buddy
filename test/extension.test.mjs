@@ -16,6 +16,18 @@ const extDir = fileURLToPath(new URL('../extension/', import.meta.url));
 const puppeteer = await import('puppeteer').then(module => module.default, () => null);
 const skip = !puppeteer || !fs.existsSync(await puppeteer.executablePath());
 
+/** Puts the extension in a folder of its own, so that extension/core is never made inside the repo. */
+function unpack(t, bytes) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-ext-test-')), archive = openZip(bytes);
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    for (const name of archive.names.filter(name => name.startsWith('reader-extension/'))) {
+        const dest = path.join(tmp, name.slice('reader-extension/'.length));
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, archive.read(name));
+    }
+    return tmp;
+}
+
 test('buildExtensionZipAsync builds an installable zip in memory without creating extension/core', async () => {
     const coreExisted = fs.existsSync(path.join(extDir, 'core'));
     const bytes = await buildExtensionZipAsync();
@@ -25,10 +37,10 @@ test('buildExtensionZipAsync builds an installable zip in memory without creatin
     for (const file of [
         'manifest.json', 'rules.json', 'background.js', 'content.js', 'player.js', 'speech-bridge.js',
         'article.js', 'pdf-page.js', 'pdf-blocks.js', 'speech.html', 'speech.js',
-        'edge-speech.js', 'sec-ms-gec.js', 'account.js', 'options.html', 'options.js', 'highlight.css', 'words.js',
+        'account.js', 'options.html', 'options.js', 'highlight.css', 'words.js',
         'icons/16.png', 'icons/32.png', 'icons/48.png', 'icons/128.png',
         'core/aloud.js', 'core/spoken.js', 'core/text.js', 'core/fold.js', 'core/ui.js',
-        'core/bridge.js', 'core/api.js', 'core/i18n.js', 'core/words/tr.js', 'core/words/en.js'
+        'core/bridge.js', 'core/voice.js', 'core/edge-speech.js', 'core/sec-ms-gec.js', 'core/api.js', 'core/i18n.js', 'core/words/tr.js', 'core/words/en.js'
     ]) {
         assert.ok(archive.has(`reader-extension/${file}`), `missing ${file} in zip`);
     }
@@ -37,33 +49,21 @@ test('buildExtensionZipAsync builds an installable zip in memory without creatin
     assert.equal(manifest.commands['toggle-reading'].suggested_key.default, 'Alt+P');
 });
 
-test('extensionController caches the zip and turns build failures into Refusal', async () => {
-    let builds = 0;
-    const sample = Buffer.from('PKzipdata');
-    const controller = createExtensionController({ buildZip: async () => { builds += 1; return sample; } });
-    const first = await controller.download();
-    const second = await controller.download();
-    assert.equal(builds, 1);
-    assert.equal(first.type, 'application/zip');
-    assert.equal(first.download, 'reader-extension.zip');
-    assert.equal(second.bytes, sample);
-
+test('the extension listens only to the site it was taken from, and a failed build is a Refusal', async () => {
+    const connectable = async host => {
+        const { bytes } = await createExtensionController().download({ headers: { host } });
+        return JSON.parse(openZip(bytes).read('reader-extension/manifest.json').toString('utf8')).externally_connectable;
+    };
+    assert.deepEqual(await connectable('kitap.example.org'), { matches: ['http://kitap.example.org/*', 'https://kitap.example.org/*'] });
+    assert.deepEqual(await connectable('127.0.0.1:3500'), { matches: ['http://127.0.0.1:3500/*', 'https://127.0.0.1:3500/*'] });
+    assert.equal(await connectable('*'), undefined);
     const failing = createExtensionController({ buildZip: async () => { throw new Error('boom'); } });
-    await assert.rejects(() => failing.download(), error => error instanceof Refusal && error.status === 500 && error.key === 'server.noExtension');
+    await assert.rejects(() => failing.download({ headers: {} }), error => error instanceof Refusal && error.status === 500 && error.key === 'server.noExtension');
 });
 
 test('edge-speech generates valid Sec-MS-GEC tokens, SSML parts and word maps', async t => {
-    // Extract the built zip into a temp folder so extension/core is never created inside the repo.
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-ext-test-'));
-    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-    const archive = openZip(await buildExtensionZipAsync());
-    for (const name of archive.names) {
-        if (!name.startsWith('reader-extension/')) continue;
-        const dest = path.join(tmp, name.slice('reader-extension/'.length));
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, archive.read(name));
-    }
-    const { createEdgeSpeech, generateSecMsGec, serviceRate, serviceVoice, speechParts, wordMapper } = await import(pathToFileURL(path.join(tmp, 'edge-speech.js')).href);
+    const tmp = unpack(t, await buildExtensionZipAsync());
+    const { createEdgeSpeech, generateSecMsGec, serviceRate, serviceVoice, speechParts, wordMapper } = await import(pathToFileURL(path.join(tmp, 'core/edge-speech.js')).href);
 
     const tokenA = generateSecMsGec(1700000100);
     const tokenB = generateSecMsGec(1700000200);
@@ -205,6 +205,37 @@ test('extension extracts main article, highlights words, steps paragraphs and fo
     assert.equal(await page.evaluate(() => document.querySelector('reader-speech')), null);
     assert.equal(await page.evaluate(() => CSS.highlights.has('word')), false);
     assert.deepEqual(problems, []);
+});
+
+test('a page asks the extension for its voice, and the server once the extension fails', { skip }, async t => {
+    const asked = [];
+    let archive = null;
+    const server = http.createServer(async (req, res) => {
+        if (req.method === 'POST') {
+            let body = '';
+            for await (const part of req) body += part;
+            asked.push(JSON.parse(body).text);
+            res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"audio":"AA==","words":[]}'); return;
+        }
+        const name = `reader-extension${req.url}`;
+        res.writeHead(200, { 'Content-Type': req.url.endsWith('.js') ? 'text/javascript' : 'text/html' });
+        res.end(archive.has(name) ? archive.read(name) : '<!doctype html>');
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const host = `127.0.0.1:${server.address().port}`, bytes = await buildExtensionZipAsync(host), folder = unpack(t, bytes);
+    archive = openZip(bytes);
+    const browser = await puppeteer.launch({ args: ['--no-sandbox'], enableExtensions: [folder] });
+    t.after(() => browser.close());
+    await browser.waitForTarget(target => target.type() === 'service_worker');
+    const page = await browser.newPage(), said = [];
+    page.on('console', message => said.push(message.text()));
+    await page.goto(`http://${host}/`);
+    // Nothing to say in it: the extension refuses before it asks Microsoft, so the test stays on this computer.
+    const sound = await page.evaluate(async () => (await import('/core/voice.js')).soundOf('\u0007', 'en-US-AvaNeural'));
+    assert.deepEqual(sound, { audio: 'AA==', words: [] });
+    assert.deepEqual(asked, ['\u0007']);
+    assert.ok(said.some(text => text.startsWith('The server asks for the voice:') && !/undefined|Receiving end/u.test(text)), said.join());
 });
 
 test('edge-aloud redirects Edge default start to reader place, follows spoken word, and saves position', { skip }, async t => {

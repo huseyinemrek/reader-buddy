@@ -129,8 +129,7 @@ const en = {
         step4: 'Press {load} and choose the extracted {folder} folder.',
         loadUnpacked: 'Load unpacked',
         step5: 'Pin the orange headphones from the puzzle (Extensions) menu. To read, press the button or {shortcut}.',
-        step6: 'Optional: on the extension’s {options} page, enter {origin} as the server and connect with your account to use this site’s voices. The extension itself is in Turkish.',
-        options: 'Seçenekler (Options)',
+        step6: 'Reload this site. While pages are read aloud, the voices are now asked for from your computer, not from the server, so many people can listen at once. In Edge this is so without the extension too.',
         updateLabel: 'Updating:'
     },
     reader: {
@@ -1397,7 +1396,7 @@ const en = {
         cannotRead: 'Cannot read this page aloud: {error}',
         optionsTitle: 'Ink Reader Read Aloud — Options',
         heading: 'Ink Reader Read Aloud',
-        intro: 'If you connect an Ink Reader server, the extension also uses its TTS API voices (natural voices in Chrome too). Without one, it uses direct Edge voices or the browser’s own voices.',
+        intro: 'Voices are asked for directly from your computer. If you connect a Reader server, that server asks for the voice when Microsoft does not answer you.',
         serverAddress: 'Server address',
         addressPlaceholder: 'http://localhost:3500',
         connect: 'Connect',

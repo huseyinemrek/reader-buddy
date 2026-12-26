@@ -1,21 +1,12 @@
-// Serves the browser extension zip built in memory once per process.
+// Serves the browser extension, made for the address it is taken from.
 import { buildExtensionZipAsync } from '../../extension/build.mjs';
 import { Refusal } from '../http.mjs';
 
 export function createExtensionController({ buildZip = buildExtensionZipAsync } = {}) {
-    let archive = null;
     return {
-        download: async () => {
-            archive ||= Promise.resolve().then(buildZip).catch(error => {
-                archive = null;
-                throw error;
-            });
-            try {
-                const bytes = await archive;
-                return { bytes, type: 'application/zip', download: 'reader-extension.zip' };
-            } catch {
-                throw new Refusal(500, 'server.noExtension');
-            }
+        download: async ({ headers }) => {
+            try { return { bytes: await buildZip(headers.host), type: 'application/zip', download: 'reader-extension.zip' }; }
+            catch { throw new Refusal(500, 'server.noExtension'); }
         }
     };
 }

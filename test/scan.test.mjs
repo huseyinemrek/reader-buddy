@@ -113,6 +113,23 @@ test('a formula in a line says what the words say, better; one with signs nobody
     assert.deepEqual(blocks[0].inlines.filter(({ latex }) => latex).map(({ text }) => text), ["A'"]);
 });
 
+test('a formula the recogniser broke into pieces is one again, in the line it was printed in', () => {
+    const integral = { ...region('formula', 392, 90, 470, 134), latex: '\\int_0^1\\frac{4}{1+x^2}\\,dx', sure: 0.97, score: 0.74, inline: true };
+    const { blocks } = buildScan([{ page: 1, width: 800, height: 1000, regions: [region('text', 0, 90, 800, 165), integral],
+        lines: [line('5. It can be approximated by', 90, 102), line('4', 420, 92), line('1+x2', 404, 114), line('dx. Write', 448, 102), line('a program that computes it', 110, 140)] }]);
+    assert.equal(blocks.length, 1);
+    assert.deepEqual(blocks[0].inlines.map(({ text, latex }) => latex || text), ['5. It can be approximated by ', integral.latex, '. Write a program that computes it']);
+    assert.ok(blocks[0].indent > -3, 'it hangs as far as its second line, not as far as the fraction');
+});
+
+test('two readings are the same whichever sign of a kind they write: less than, dots, dashes', () => {
+    const read = (latex, said) => buildScan([{ page: 1, width: 800, height: 1000, regions: [region('text', 0, 90, 800, 130), { ...region('formula', 98, 98, 101 + 10 * said.length, 124), latex, sure: 0.9, inline: true }], lines: [line(`${said} here`, 100, 100)] }]).blocks[0].inlines.some(run => run.latex);
+    assert.ok(read('p(s^{\\prime}|s)>0', 'p(s′|s) > 0'));
+    assert.ok(read('R_1,\\ldots,R_5', 'R1, . . ., R5'));
+    assert.ok(read('x_1-1', 'x1 – 1'));
+    assert.ok(!read('\\aleph^{+}', 'S+'), 'another letter is another reading');
+});
+
 test('a part whose words stand elsewhere is not shown again; one nothing was read of is shown as it is printed', () => {
     const pages = [1, 2, 3, 4].map(page => ({ page, width: 800, height: 1000, regions: [region('paragraph_title', 80, 20, 400, 45), region('text', 80, 100, 720, 130), region('text', 700, 300, 720, 320)], lines: [line('The chapter', 85, 22), line(String(page + 70), 700, 22), line(`Page ${'abcd'[page - 1]} has words of its own that fill it`, 85, 105)] }));
     assert.deepEqual(buildScan(pages).blocks.filter(({ page }) => page === 2).map(({ type }) => type), ['aside', 'aside', 'paragraph', 'figure']);

@@ -1,10 +1,9 @@
-// Offscreen audio engine (speech.html): plays Reader server TTS (or direct Edge TTS fallback) outside host page CSP.
-import { createEdgeSpeech, fetchDirectVoices } from './edge-speech.js';
+// Offscreen audio engine (speech.html): plays the voices outside the host page's CSP.
+import { edgeSound, fetchDirectVoices } from './core/edge-speech.js';
 import { t } from './words.js';
 
 const MAX_PREFETCH = 4;
-const direct = createEdgeSpeech();
-let directVoices = null;
+let voiceList = null;
 
 async function connected() {
     const answer = await chrome.runtime.sendMessage({ op: 'reader-server' });
@@ -25,39 +24,24 @@ async function serverRequest(path, init = {}) {
     return response.json();
 }
 
-async function voices() {
-    if (await connected()) {
-        try { return await serverRequest('/api/speech/voices'); }
-        catch (error) { console.warn('Server voices failed, falling back to Edge direct:', error.message); }
+/** From this computer; if Microsoft does not answer it, from the Reader server the reader connected. */
+async function eitherWay(own, path, init) {
+    try { return await own(); }
+    catch (error) {
+        if (init?.signal?.aborted || !await connected()) throw error;
+        console.warn('The server asks for the voice:', error.message);
+        return serverRequest(path, init);
     }
-    directVoices ||= fetchDirectVoices().catch(error => { directVoices = null; throw error; });
-    return directVoices;
 }
 
-async function synthesize(text, voice, signal) {
-    if (await connected()) {
-        try {
-            const { audio, words } = await serverRequest('/api/speech', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text, voice }),
-                signal
-            });
-            const bytes = Uint8Array.from(atob(audio), c => c.charCodeAt(0));
-            return { blob: new Blob([bytes], { type: 'audio/mpeg' }), words };
-        } catch (error) {
-            if (signal?.aborted) throw error;
-            console.warn('Server speech failed, falling back to Edge direct:', error.message);
-        }
-    }
-    const chunks = [], words = [];
-    for await (const event of direct(text, voice, 1, signal)) {
-        if (event.audio) chunks.push(event.audio);
-        else if (event.word) words.push([event.word.charIndex, event.word.offset]);
-    }
-    if (!chunks.length) throw new Error(t('tts.noAudio'));
-    return { blob: new Blob(chunks, { type: 'audio/mpeg' }), words };
+function voices() {
+    voiceList ||= eitherWay(fetchDirectVoices, '/api/speech/voices').catch(error => { voiceList = null; throw error; });
+    return voiceList;
 }
+
+const synthesize = (text, voice, signal) => eitherWay(() => edgeSound(text, voice, signal), '/api/speech', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice }), signal
+});
 
 chrome.runtime.onConnect.addListener(port => {
     if (port.name !== 'reader-speech') return;
@@ -100,10 +84,10 @@ chrome.runtime.onConnect.addListener(port => {
         current = state;
         try {
             const entry = prefetch(key, text, voice);
-            const { blob, words } = await entry.promise;
+            const { audio, words } = await entry.promise;
             cache.delete(key);
             if (state.aborted || current !== state) return;
-            state.url = URL.createObjectURL(blob);
+            state.url = URL.createObjectURL(new Blob([Uint8Array.from(atob(audio), c => c.charCodeAt(0))], { type: 'audio/mpeg' }));
             const player = state.player = new Audio(state.url);
             player.preservesPitch = true;
             player.playbackRate = speed;
@@ -144,6 +128,13 @@ chrome.runtime.onConnect.addListener(port => {
         else if (op === 'cancel') cancelAll();
     });
     port.onDisconnect.addListener(cancelAll);
+});
+
+// A stretch of text the reader's site wants to hear (background.js).
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.op !== 'sound' || sender.tab) return;
+    edgeSound(message.text, message.voice).then(sendResponse, error => sendResponse({ error: error.message }));
+    return true;
 });
 
 // Local file: PDF reading on behalf of the asking tab only (requires "Allow access to file URLs").

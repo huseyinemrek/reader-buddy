@@ -1,11 +1,11 @@
-// Direct Microsoft Edge Read Aloud WebSocket client (used when no Reader server is connected or as fallback).
+// Asks Microsoft Edge's voices directly, from an Edge page or from the extension: other browsers are refused.
 import { SEC_MS_GEC_VERSION, TRUSTED_CLIENT_TOKEN, generateSecMsGec } from './sec-ms-gec.js';
-import { t } from './words.js';
+import { t } from '../frontend/src/i18n/index.js';
 
 export { generateSecMsGec };
 
 const PART_BYTES = 4096;
-const IDLE_MS = 30000;
+const IDLE_MS = 12000;
 const ATTEMPTS = 3;
 const encoder = new TextEncoder();
 const hex = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -86,7 +86,7 @@ export function createEdgeSpeech({ connection = () => ({ url: directConnectionUr
         const notify = () => { wake?.(); wake = null; };
         const close = () => { clearTimeout(timer); try { socket.close(); } catch { /* Already closed. */ } };
         const fail = error => { failure ||= error; close(); notify(); };
-        const idle = () => { clearTimeout(timer); timer = setTimeout(() => fail(new Error(t('server.ttsSilent'))), IDLE_MS); };
+        const idle = () => { clearTimeout(timer); timer = setTimeout(() => fail(Object.assign(new Error(t('server.ttsSilent')), { fatal: true })), IDLE_MS); };
         const aborted = () => fail(signal.reason || new DOMException(t('tts.stopped'), 'AbortError'));
         signal?.addEventListener('abort', aborted, { once: true });
         const sendPart = () => socket.send(`X-RequestId:${hex()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${new Date().toString()}Z\r\nPath:ssml\r\n\r\n` +
@@ -159,4 +159,16 @@ export function createEdgeSpeech({ connection = () => ({ url: directConnectionUr
             }
         }
     };
+}
+
+const direct = createEdgeSpeech();
+/** The whole sound of `text` as the server gives it: { audio (base64 MP3), words: [[letter, milliseconds]] }. */
+export async function edgeSound(text, voice, signal) {
+    const words = [];
+    let audio = '';
+    for await (const event of direct(text, voice, 1, signal)) {
+        if (event.word) words.push([event.word.charIndex, event.word.offset]);
+        else for (let i = 0; i < event.audio.length; i += 0x8000) audio += String.fromCharCode(...event.audio.subarray(i, i + 0x8000));
+    }
+    return { audio: btoa(audio), words };
 }
