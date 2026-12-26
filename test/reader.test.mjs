@@ -121,8 +121,13 @@ test('a book cannot run anything', { skip }, async t => {
     const left = await page.evaluate(async () => {
         const { readChapters } = await import('/reader-core/epub.js'), xhtml = `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>body p { color: red }</style></head><body onload="x()"><script>window.ran = 1</script><p onclick="x()">Text <a href="javascript:x()">link</a></p><iframe src="/"></iframe><img src="a.png" onerror="window.ran = 1"/></body></html>`;
         const { sections, style } = await readChapters('none', { chapters: [{ file: 'a/b.xhtml', xhtml }] });
-        return [sections[0].innerHTML, style];
+        // Pages that turn to the left say nothing of the letters: Japanese runs to the right, Arabic to the left.
+        const turned = await readChapters('none', { direction: 'rtl', chapters: ['走った。', 'كتاب.'].map((text, i) => ({ file: `${i}.xhtml`, xhtml: `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>${text}</p></body></html>` })) });
+        document.body.append(...turned.sections);
+        const ways = turned.sections.map(section => getComputedStyle(section).direction); turned.sections.forEach(section => section.remove());
+        return [sections[0].innerHTML, style, ways];
     });
+    assert.deepEqual(left[2], ['ltr', 'rtl']);
     assert.doesNotMatch(left[0], /script|iframe|onclick|onerror|javascript/u);
     assert.match(left[0], /src="\/api\/books\/none\/files\/a\/a\.png"/u);
     assert.match(left[1], /@scope \(\.s0\) \{\s*:scope p \{ color: red \}/u);

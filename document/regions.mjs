@@ -26,7 +26,10 @@ export async function paintedOn(page, viewport) {
     return { images, strokes, unseen: !seen };
 }
 
-const whole = ([x0, y0, x1, y1], page) => (x1 - x0) * (y1 - y0) > 0.8 * page.width * page.height;
+const area = ([x0, y0, x1, y1]) => (x1 - x0) * (y1 - y0);
+const whole = (box, page) => area(box) > 0.8 * page.width * page.height;
+/** What a page draws besides its letters. Over words that are not painted the letters are drawn shapes: one that lies where a line is, is that line's. */
+const drawings = ({ painted, lines }) => ({ ...painted, strokes: painted.unseen ? painted.strokes.filter(stroke => !lines.some(({ box }) => inside(box, stroke) && area(stroke) <= area(box))) : painted.strokes });
 /** Painted things that touch are one: a drawing, a frame or a table. */
 function clusters({ images, strokes }, em, page, paper) {
     const found = [];
@@ -50,7 +53,7 @@ export function findRegions(pages) {
     for (const page of pages) {
         const regions = [], free = new Set(page.lines);
         // A small mark drawn before a line, not written, is its bullet.
-        const painted = clusters(page.painted, body, page, covered || page.painted.unseen).filter(({ box }) => {
+        const painted = clusters(drawings(page), body, page, covered || page.painted.unseen).filter(({ box }) => {
             const [x0, y0, x1, y1] = box, wide = x1 - x0, high = y1 - y0, line = !page.lines.some(line => inside(line.box, box)) && page.lines.find(({ box: at, rtl, turned }) => { const gap = rtl ? x0 - at[2] : at[0] - x1; return !turned && (y0 + y1) / 2 > at[1] && (y0 + y1) / 2 < at[3] && gap > 0 && gap < 1.5 * body; });
             if (!line || Math.max(wide, high) > 0.7 * body || Math.max(wide, high) > 2 * Math.min(wide, high)) return true;
             const { size, font, face } = line.words[0];

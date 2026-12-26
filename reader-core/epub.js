@@ -165,7 +165,8 @@ export async function readChapters(id, content, { signal, onProgress } = {}) {
             names.push(sheets.get(key).name);
         }
         const body = document.importNode(page.body || page.documentElement, true), htmlEl = page.documentElement;
-        const dir = (body.getAttribute('dir') || htmlEl?.getAttribute('dir') || (bookDirection === 'rtl' ? 'rtl' : '')).toLowerCase();
+        // Which way pages turn is not which way letters run (Japanese turns to the right and is written to the right): then the letters tell.
+        const dir = (body.getAttribute('dir') || htmlEl?.getAttribute('dir') || (bookDirection === 'rtl' ? 'auto' : '')).toLowerCase();
         const lang = body.getAttribute('lang') || htmlEl?.getAttribute('lang') || htmlEl?.getAttribute('xml:lang') || '';
         const writingMode = VERTICAL_MODE.exec(`${body.getAttribute('style') || ''} ${htmlEl?.getAttribute('style') || ''} ${chapterCss}`)?.[1]?.toLowerCase() || '';
         const fixed = (meta.layout || bookLayout) === 'pre-paginated', fixedSize = fixed ? viewportSize(page) : null;
@@ -195,7 +196,7 @@ export async function readChapters(id, content, { signal, onProgress } = {}) {
         }
         const section = h('section', {
             class: ['leaf chapter', ...names, body.className, fixed ? 'pre-paginated' : '', writingMode ? 'vertical' : ''].filter(Boolean).join(' '),
-            id: String(n), dir: dir === 'rtl' || dir === 'ltr' ? dir : undefined, lang: lang || undefined, 'data-index': String(n),
+            id: String(n), dir: ['rtl', 'ltr', 'auto'].includes(dir) ? dir : undefined, lang: lang || undefined, 'data-index': String(n),
             'data-direction': dir === 'rtl' || dir === 'ltr' ? dir : undefined, 'data-writing-mode': writingMode || undefined,
             'data-reader-layout-type': fixed ? 'pre-paginated' : undefined
         });

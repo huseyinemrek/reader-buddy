@@ -199,6 +199,15 @@ test('a small mark drawn before a line is its bullet, and a picture has the widt
     assert.deepEqual(page.regions.map(({ label }) => label).filter(label => label === 'image'), ['image']);
 });
 
+test('letters that are drawn as shapes over unseen words are those words, and a drawing beside them stays a picture', () => {
+    const lines = ['These are the first words of it', 'and these are the words after them'].map((text, i) => ({ text, size: 20, box: [100, 100 + 24 * i, 420, 120 + 24 * i], words: text.split(' ').map((word, n) => ({ text: word, size: 20, box: [100 + 45 * n, 100 + 24 * i, 140 + 45 * n, 120 + 24 * i] })) }));
+    const letters = lines.flatMap(({ words }) => words.flatMap(({ box: [x, y] }) => [0, 13, 26].map(d => [x + d, y + 3, x + d + 11, y + 17])));
+    const drawing = [[100, 400, 200, 500], [200, 450, 300, 452], [300, 400, 400, 500], [340, 500, 342, 600], [300, 600, 400, 700]];
+    const page = { width: 800, height: 1000, lines, painted: { images: [], strokes: [...letters, ...drawing], unseen: true } };
+    findRegions([page]);
+    assert.deepEqual(page.regions.filter(({ label }) => label === 'image').map(({ box }) => box), [[100, 400, 400, 700]]);
+});
+
 test('numbered notes with a hanging margin stay whole, and the next number begins the next note', () => {
     const line = (text, x0, y0, second) => ({ text, size: 20, box: [x0, y0, x0 + 600 - (x0 - 100), y0 + 20], words: text.split(' ').map((word, i) => ({ text: word, size: 20, box: [i ? second + 60 * (i - 1) : x0, y0, (i ? second + 60 * (i - 1) : x0) + 50, y0 + 20] })) });
     const page = { width: 800, height: 1000, painted: { images: [], strokes: [] }, lines: [line('3 See the long book that he wrote', 100, 100, 130), line('and what it says of the matter', 130, 124, 190), line('4 See the other book as well now', 100, 148, 130), line('5 And this one', 100, 172, 130)] };
