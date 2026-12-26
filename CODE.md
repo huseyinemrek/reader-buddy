@@ -199,7 +199,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `src/components/layout/LanguageSwitch.jsx` TR / EN language switcher button group.
 - `src/components/layout/ModalDialog.jsx` Native <dialog> modal wrapper styled like reader-core's open() dialog.
 - `src/components/layout/TopBar.jsx` Shared top navigation bar, theme picker, language switch, Guide and Extension dialogs.
-- `src/components/library/BookCard.jsx` Book card, cover placeholder, reading progress bar, continue card, and empty library state.
+- `src/components/library/BookCard.jsx` Book card, Android-style series folder card, series folder dialog, continue card, and empty library state.
 - `src/components/library/BookEditDialog.jsx` Book metadata, cover, reading-list, download, reset, and delete dialog.
 - `src/components/library/NoteActionDialog.jsx` Edit or delete dialog for a reader note on the /notes screen.
 - `src/components/library/TextMenu.jsx` PDF "Text" popover button with OCR status polling and download/action items.
@@ -226,7 +226,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `src/hooks/useChatSession.js` Chat state, account/model defaults, history CRUD, undo, and isolated streaming store for zero full-log re-renders.
 - `src/hooks/useLocale.js` Subscribes React components to interface language changes.
 - `src/hooks/useRoute.js` History API router supporting /, /notes, /book/:id, /wiki, /calls, /files, /terms, and /admin.
-- `src/hooks/useSortable.js` Drag/touch/keyboard reordering for library book cards with FLIP animations and cleanup.
+- `src/hooks/useSortable.js` Drag/touch/keyboard reordering and folder-like drag-to-stack series creation for library book cards.
 - `src/hooks/useTheme.js` Persists and applies the site color theme (green | light | black).
 - `src/hooks/useUploadQueue.js` Sequential background book upload queue with progress, retry, cancel, and unload warning.
 - `src/i18n/index.js` The words of the site in the reader's language.
@@ -236,7 +236,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `src/pages/AdminPage.jsx` Administrator screen (/admin): accounts, disk usage, books, access control, OCR queue, and Firebase users.
 - `src/pages/CallsPage.jsx` Background model calls screen (/calls): live NDJSON stream, token/duration stats, and follow-up prompts.
 - `src/pages/FilesPage.jsx` My files (/files): all that the reader has, looked through like the folders of a computer.
-- `src/pages/LibraryPage.jsx` Library screen (/): books grid/list/series, shelves, filters, drag-sort, file drop, and edit/confirm dialogs.
+- `src/pages/LibraryPage.jsx` Library screen (/): unified covers/series grid & list, shelves, filters, drag-sort, folder stacking, and dialogs.
 - `src/pages/MapPage.jsx` Library Map (Atlas) page (/wiki?library): settings drawer, progress/quota alerts, context maps, spoiler bar, stage, detail card, drawers, and visual preview.
 - `src/pages/NotesPage.jsx` My Notes screen (/notes): shelf & book filters, quote jump links, edit and delete dialogs.
 - `src/pages/ReaderPage.jsx` Reader screen (/book/:id) hosting the imperative reader-core Reader.
@@ -301,7 +301,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 
 - server/app.mjs: `/api/auth/asset-session` `/api/firebase-config` `/api/runtime-config`
 - server/routes/admin.mjs: `/api/admin/accounts/:uid` `/api/admin/accounts/:uid/access` `/api/admin/accounts/:uid/books` `/api/admin/accounts/:uid/books/:id` `/api/admin/books/:id` `/api/admin/firebase/users` `/api/admin/firebase/users/:uid/disabled` `/api/admin/firebase/users/:uid/revoke` `/api/admin/me` `/api/admin/summary`
-- server/routes/books.mjs: `/api/books` `/api/books/:id` `/api/books/:id/cover` `/api/library` `/api/shelves` `/api/shelves/:name` `/api/themes`
+- server/routes/books.mjs: `/api/books` `/api/books/:id` `/api/books/:id/cover` `/api/library` `/api/series` `/api/shelves` `/api/shelves/:name` `/api/themes`
 - server/routes/calls.mjs: `/api/calls` `/api/calls/:id` `/api/calls/:id/ask`
 - server/routes/chats.mjs: `/api/accounts` `/api/accounts/:id` `/api/accounts/:id/answer` `/api/accounts/:id/login` `/api/accounts/:id/use` `/api/chats` `/api/chats/:id` `/api/chats/:id/fullness` `/api/chats/:id/shorten` `/api/chats/:id/turn` `/api/undo/:turn`
 - server/routes/compute.mjs: `/api/compute/claim` `/api/compute/jobs/:number/end` `/api/compute/jobs/:number/input` `/api/compute/jobs/:number/output` `/api/compute/jobs/:number/progress`

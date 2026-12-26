@@ -7,7 +7,7 @@ import { WIKI } from '../config/schema/wiki.mjs';
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS books (
   number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL, kind TEXT, source_name TEXT, to_read INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL CHECK (format IN ('pdf', 'epub')),
-  file TEXT NOT NULL, text_file TEXT, cover TEXT, shelf TEXT REFERENCES shelves(name) ON DELETE SET NULL, place INTEGER, added INTEGER NOT NULL);
+  file TEXT NOT NULL, text_file TEXT, cover TEXT, shelf TEXT REFERENCES shelves(name) ON DELETE SET NULL, series TEXT, place INTEGER, added INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS shelves (name TEXT PRIMARY KEY COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS positions (
@@ -26,15 +26,16 @@ CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY, turn TEXT NOT NULL, sql
 export function openStore(folder) {
     const db = new DatabaseSync(path.join(folder, 'ink.db'));
     db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; ${SCHEMA} ${WIKI} ${NOTES}`);
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('books') WHERE name = 'series'").get()) db.exec('ALTER TABLE books ADD COLUMN series TEXT');
     const listed = `SELECT books.*, positions.progress, positions.updated AS read FROM books LEFT JOIN positions ON positions.book = books.id`;
     const all = db.prepare(`${listed} ORDER BY books.place IS NULL DESC, books.place, books.added DESC`), one = db.prepare(`${listed} WHERE books.id = ?`);
-    const add = db.prepare('INSERT INTO books (id, title, kind, source_name, to_read, format, file, text_file, cover, shelf, place, added) VALUES (:id, :title, :kind, :source_name, :to_read, :format, :file, :text_file, :cover, :shelf, :place, :added)');
+    const add = db.prepare('INSERT INTO books (id, title, kind, source_name, to_read, format, file, text_file, cover, shelf, series, place, added) VALUES (:id, :title, :kind, :source_name, :to_read, :format, :file, :text_file, :cover, :shelf, :series, :place, :added)');
     const cover = db.prepare('UPDATE books SET cover = ? WHERE id = ?'), text = db.prepare('UPDATE books SET text_file = ? WHERE id = ?');
     const position = db.prepare('SELECT * FROM positions WHERE book = ?');
     // A tab left open on another device knows an older revision: its place never replaces a newer one.
     const save = db.prepare(`INSERT INTO positions (book, place, progress, revision, updated, device) VALUES (:book, :place, :progress, 1, :updated, :device)
         ON CONFLICT (book) DO UPDATE SET place = :place, progress = :progress, revision = revision + 1, updated = :updated, device = :device WHERE revision = :revision RETURNING revision`);
-    const edit = db.prepare('UPDATE books SET title = :title, kind = :kind, shelf = :shelf, to_read = :to_read WHERE id = :id'), remove = db.prepare('DELETE FROM books WHERE id = ?'), forget = db.prepare('DELETE FROM positions WHERE book = ?');
+    const edit = db.prepare('UPDATE books SET title = :title, kind = :kind, shelf = :shelf, series = :series, to_read = :to_read WHERE id = :id'), putSeries = db.prepare('UPDATE books SET series = ? WHERE id = ?'), remove = db.prepare('DELETE FROM books WHERE id = ?'), forget = db.prepare('DELETE FROM positions WHERE book = ?');
     const notes = db.prepare('SELECT notes.*, books.title FROM notes JOIN books ON books.id = notes.book WHERE :book IS NULL OR notes.book = :book ORDER BY notes.created DESC');
     const write = db.prepare('INSERT INTO notes (id, book, quote, text, place, created) VALUES (:id, :book, :quote, :text, :place, :created)'), rewrite = db.prepare('UPDATE notes SET text = ? WHERE id = ? AND book = ?'), erase = db.prepare('DELETE FROM notes WHERE id = ? AND book = ?');
     const mark = db.prepare('INSERT INTO bookmarks VALUES (?, ?) ON CONFLICT (book) DO UPDATE SET place = excluded.place'), marked = db.prepare('SELECT place FROM bookmarks WHERE book = ?'), unmark = db.prepare('DELETE FROM bookmarks WHERE book = ?');
@@ -55,7 +56,8 @@ export function openStore(folder) {
         keepSetting: (name, value) => keep.run(name, JSON.stringify(value)),
         /** Books that `ids` does not name stand before them, as new ones. */
         setOrder(ids) { this.atOnce(() => { db.exec('UPDATE books SET place = NULL'); ids.forEach((id, i) => putAt.run(i, id)); }); },
-        editBook: book => edit.run({ id: book.id, title: book.title, kind: book.kind, shelf: book.shelf, to_read: book.to_read }),
+        editBook: book => edit.run({ id: book.id, title: book.title, kind: book.kind, shelf: book.shelf, series: book.series ?? null, to_read: book.to_read }),
+        setSeries(ids, value) { this.atOnce(() => { for (const id of ids) putSeries.run(value, id); }); },
         removeBook: id => remove.run(id),
         forgetPosition: id => forget.run(id),
         notes: (book = null) => notes.all({ book }).map(whole),
@@ -72,7 +74,7 @@ export function openStore(folder) {
         addMessage({ sources = [], model = null, created = Date.now(), ...said }) { say.run({ ...said, sources: JSON.stringify(sources), model, created }); return { ...said, sources, model, created }; },
         books: () => all.all(),
         book: id => one.get(id),
-        addBook: book => { add.run({ kind: null, source_name: null, to_read: 0, text_file: null, cover: null, shelf: null, place: null, added: Date.now(), ...book }); return one.get(book.id); },
+        addBook: book => { add.run({ kind: null, source_name: null, to_read: 0, text_file: null, cover: null, shelf: null, series: null, place: null, added: Date.now(), ...book }); return one.get(book.id); },
         setText: (id, file) => text.run(file, id),
         setCover: (id, file) => cover.run(file, id),
         /** A place that something else than a reader's page has put there counts as a newer one. */

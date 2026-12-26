@@ -1,7 +1,7 @@
 // How the library is put in order and filtered. Pure functions: a list in, a list out.
 import { fold } from './fold.js';
 
-const NON_SERIES_PREFIX = /^(?:chapter|bölüm|part|section|unit|lesson|lecture|appendix|ek|week|day|year|edition|baskı)\b/iu;
+const NON_SERIES_PREFIX = /^(?:book|kitap|chapter|bölüm|part|section|unit|lesson|lecture|appendix|ek|week|day|year|edition|baskı)\b/iu;
 const VOLUMES = [
     /^(.{2,}?)[\s,:–—_-]+(?:(?:vol(?:ume)?\.?|book|cilt|kitap|no\.?|#)\s*(\d{1,3})|(\d{1,3})\.?\s*(?:cilt|kitap))(?:\s*(?:\([^()]*\)|[:–—-]\s*.+))?$/iu,
     /^(\p{L}.{2,}?)\s+(\d{1,2})\s*(?:[-–—:]\s*.+|$)/u
@@ -27,17 +27,30 @@ export function volumeOf(title) {
 }
 
 /** Books of one series together, in the order of their volumes: [{ name, books }]; the rest come last, with an empty name. */
-export function groupSeries(books) {
-    const groups = new Map(), rest = [];
+export function groupSeries(books, { preserveOrder = false } = {}) {
+    const groups = new Map(), rest = [], ungrouped = [];
     for (const book of books) {
+        if (book.series === '') { ungrouped.push(book); continue; }
+        const manualName = typeof book.series === 'string' ? book.series.trim() : '';
+        if (manualName) {
+            const key = keyOf(manualName);
+            const found = volumeOf(book.title);
+            if (!groups.has(key)) groups.set(key, { name: manualName, manual: true, books: [] });
+            else groups.get(key).manual = true;
+            groups.get(key).books.push({ book, volume: found?.volume ?? Infinity });
+            continue;
+        }
         const found = volumeOf(book.title);
         if (!found) { rest.push(book); continue; }
         const key = keyOf(found.name);
-        if (!groups.has(key)) groups.set(key, { name: found.name, books: [] });
+        if (!groups.has(key)) groups.set(key, { name: found.name, manual: false, books: [] });
         groups.get(key).books.push({ book, volume: found.volume });
     }
     const series = [];
-    for (const [key, group] of groups) if (group.books.length > 1) series.push([key, group]); else rest.push(group.books[0].book);
+    for (const [key, group] of groups) {
+        if (group.manual || group.books.length > 1) series.push([key, group]);
+        else rest.push(group.books[0].book);
+    }
     // A volume without a number ("Harry Potter and the Cursed Child") goes with the series it is named after.
     const alone = rest.filter(book => {
         const titleKey = keyOf(book.title);
@@ -45,8 +58,46 @@ export function groupSeries(books) {
         home?.[1].books.push({ book, volume: Infinity });
         return !home;
     });
-    const sorted = series.map(([, { name, books: own }]) => ({ name, books: own.sort((a, b) => a.volume - b.volume).map(entry => entry.book) }));
-    return alone.length ? [...sorted, { name: '', books: books.filter(book => alone.includes(book)) }] : sorted;
+    const standalone = new Set([...alone, ...ungrouped]);
+    const sorted = series.map(([, { name, books: own }]) => ({
+        name,
+        books: (preserveOrder ? own : [...own].sort((a, b) => a.volume - b.volume)).map(entry => entry.book)
+    }));
+    const left = books.filter(book => standalone.has(book));
+    return left.length ? [...sorted, { name: '', books: left }] : sorted;
+}
+
+/**
+ * Unified library grid items: each series collapses into one folder card inline alongside standalone books,
+ * ordered together by the active sort mode (so a series can be dragged as one unit between any books).
+ */
+export function buildLibraryItems(books, { sort = 'recent', loc = 'tr', flat = false } = {}) {
+    if (flat) return books.map(book => ({ type: 'book', key: book.id, book }));
+    const groups = groupSeries(books, { preserveOrder: sort === 'own' });
+    const items = [];
+    for (const { name, books: groupBooks } of groups) {
+        if (!name) {
+            for (const book of groupBooks) items.push({ type: 'book', key: book.id, book });
+        } else {
+            items.push({ type: 'series', key: `series:${keyOf(name)}`, name, books: groupBooks });
+        }
+    }
+    const maxOf = (list, fn) => list.reduce((best, item) => Math.max(best, fn(item)), 0);
+    const placeOf = item => {
+        if (item.type === 'book') return item.book.place ?? -1;
+        const placed = item.books.filter(b => b.place !== null && b.place !== undefined);
+        return placed.length ? Math.min(...placed.map(b => b.place)) : -1;
+    };
+    const addedOf = item => item.type === 'book' ? (item.book.added || 0) : maxOf(item.books, b => b.added || 0);
+    const recentOf = item => item.type === 'book' ? (item.book.read || item.book.added || 0) : maxOf(item.books, b => b.read || b.added || 0);
+    const labelOf = item => item.type === 'book' ? item.book.title : item.name;
+    const compare = {
+        recent: (a, b) => recentOf(b) - recentOf(a),
+        added: (a, b) => addedOf(b) - addedOf(a),
+        title: (a, b) => labelOf(a).localeCompare(labelOf(b), loc, { numeric: true, sensitivity: 'base' }),
+        own: (a, b) => placeOf(a) - placeOf(b) || addedOf(b) - addedOf(a)
+    }[sort];
+    return [...items].sort(compare || ((a, b) => recentOf(b) - recentOf(a)));
 }
 
 export function sortBooks(books, sort, loc = 'tr') {

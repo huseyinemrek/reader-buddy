@@ -21,6 +21,9 @@ export function createBooksRouter({ controller, limits, upload }) {
     router.route('/api/shelves/:name')
         .delete(handle(controller.deleteShelf))
         .all(methodNotAllowed);
+    router.route('/api/series')
+        .patch(handle(controller.updateSeries))
+        .all(methodNotAllowed);
     router.route('/api/books')
         .get(handle(controller.listBooks))
         .post(limit('POST', '/api/books'), upload, handle(controller.createBook))

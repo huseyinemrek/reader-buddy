@@ -141,6 +141,19 @@ export function createBooksController(quota = null) {
             if (!req.library.store.removeShelf(req.params.name)) throw new Refusal(404, 'server.noShelf');
             return { json: {} };
         },
+        updateSeries: async req => {
+            const { store, show } = req.library;
+            const { ids, series } = await body(req);
+            if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string' && id)) {
+                throw new Refusal(400, 'server.badSeries');
+            }
+            const clean = series === null ? null : series === '' ? '' : written(series, 120, 'library.seriesLabel');
+            if (series !== null && series !== '' && !clean) throw new Refusal(400, 'server.badSeries');
+            const unique = [...new Set(ids)];
+            for (const id of unique) req.library.find(id);
+            store.setSeries(unique, clean);
+            return { json: { books: unique.map(id => show(store.book(id))) } };
+        },
         listBooks: req => ({ json: req.library.store.books().map(req.library.show) }),
         getBook: req => ({ json: req.library.show(req.library.find(req.params.id)) }),
         updateBook: async req => {
@@ -150,6 +163,9 @@ export function createBooksController(quota = null) {
             if ('title' in wanted) next.title = written(wanted.title, 300, 'library.bookNameLabel') || book.title;
             if ('kind' in wanted) { if (!KINDS.includes(wanted.kind)) throw new Refusal(400, 'server.badType'); next.kind = wanted.kind; }
             if ('shelf' in wanted) { next.shelf = wanted.shelf || null; if (next.shelf && !store.shelves().includes(next.shelf)) throw new Refusal(400, 'server.noShelf'); }
+            if ('series' in wanted) {
+                next.series = wanted.series === null ? null : wanted.series === '' ? '' : written(wanted.series, 120, 'library.seriesLabel');
+            }
             if ('to_read' in wanted) next.to_read = wanted.to_read ? 1 : 0;
             store.editBook(next);
             return { json: req.library.show(store.book(id)) };

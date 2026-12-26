@@ -7,6 +7,7 @@ export const saveLibraryOrder = (sort, order) => api('/library', { method: 'PATC
 
 export const createShelf = name => api('/shelves', { method: 'POST', body: { name } });
 export const deleteShelf = name => api(`/shelves/${encodeURIComponent(name)}`, { method: 'DELETE' });
+export const saveSeries = (ids, series) => api('/series', { method: 'PATCH', body: { ids, series } });
 
 export const updateBook = (id, body) => api(`/books/${id}`, { method: 'PATCH', body });
 export const deleteBook = id => api(`/books/${id}`, { method: 'DELETE' });

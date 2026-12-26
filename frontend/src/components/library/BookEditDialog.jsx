@@ -9,9 +9,10 @@ import { Icon } from '../layout/Icon.jsx';
 import { ModalDialog } from '../layout/ModalDialog.jsx';
 import { BookCover, readingPercent } from './BookCard.jsx';
 
-export function BookEditDialog({ book, shelves, onChange, onGone, onClose }) {
+export function BookEditDialog({ book, shelves, seriesNames = [], effectiveSeries = '', onChange, onGone, onClose }) {
     const [kind, setKind] = useState(book.kind || '');
     const [shelf, setShelf] = useState(book.shelf || '');
+    const [series, setSeries] = useState(effectiveSeries);
     const [toRead, setToRead] = useState(Boolean(book.to_read));
     const [pendingCover, setPendingCover] = useState(undefined); // File | null | undefined
     const [previewUrl, setPreviewUrl] = useState(book.cover || null);
@@ -73,10 +74,13 @@ export function BookEditDialog({ book, shelves, onChange, onGone, onClose }) {
                 Object.assign(latest, await uploadBookCover(book.id, pendingCover));
                 setPendingCover(undefined);
             }
+            const nextSeries = series.trim();
+            const seriesChanged = nextSeries !== effectiveSeries;
             Object.assign(latest, await updateBook(book.id, {
                 title: trimmed,
                 kind: kind || null,
                 shelf: shelf || null,
+                ...(seriesChanged ? { series: nextSeries || (effectiveSeries ? '' : null) } : {}),
                 to_read: toRead
             }));
             onChange?.(latest);
@@ -120,6 +124,22 @@ export function BookEditDialog({ book, shelves, onChange, onGone, onClose }) {
                                 <option key={name} value={name}>{name}</option>
                             ))}
                         </select>
+                    </label>
+                    <label>
+                        {t('library.seriesLabel')}
+                        <input
+                            type="text"
+                            list="book-edit-series-list"
+                            maxLength={120}
+                            placeholder={t('library.seriesPlaceholder')}
+                            value={series}
+                            onChange={event => setSeries(event.target.value)}
+                        />
+                        {seriesNames.length > 0 && (
+                            <datalist id="book-edit-series-list">
+                                {seriesNames.map(name => <option key={name} value={name} />)}
+                            </datalist>
+                        )}
                     </label>
                     <label className="book-edit-to-read">
                         <input type="checkbox" checked={toRead} onChange={event => setToRead(event.target.checked)} />

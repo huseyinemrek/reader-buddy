@@ -1,10 +1,10 @@
-// Library screen (/): books grid/list/series, shelves, filters, drag-sort, file drop, and edit/confirm dialogs.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// Library screen (/): unified covers/series grid & list, shelves, filters, drag-sort, folder stacking, and dialogs.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { locale, t } from '../i18n/index.js';
 import { useLocale } from '../hooks/useLocale.js';
 import { useSortable } from '../hooks/useSortable.js';
 import { KINDS, classifyKind } from '../../../reader-core/kinds.js';
-import { filterBooks, groupSeries, latestReadingBook, mergeOrder, sortBooks } from '../../../reader-core/order.js';
+import { buildLibraryItems, filterBooks, groupSeries, latestReadingBook, mergeOrder, sortBooks } from '../../../reader-core/order.js';
 import { toast } from '../../../reader-core/ui.js';
 import { kept } from '../services/api.js';
 import {
@@ -14,25 +14,39 @@ import {
     fetchLibrary,
     resetBookPosition,
     saveLibraryOrder,
+    saveSeries,
     updateBook
 } from '../services/books.js';
 import { ConfirmDialog } from '../components/layout/ConfirmDialog.jsx';
 import { Icon } from '../components/layout/Icon.jsx';
 import { TopBar } from '../components/layout/TopBar.jsx';
-import { BookCard, ContinueCard, EmptyLibrary } from '../components/library/BookCard.jsx';
+import { BookCard, ContinueCard, EmptyLibrary, SeriesCard, SeriesFolderDialog } from '../components/library/BookCard.jsx';
 import { BookEditDialog } from '../components/library/BookEditDialog.jsx';
 
 const SORT_KEYS = [['recent', 'nav.sortRecent'], ['added', 'nav.sortAdded'], ['title', 'nav.sortTitle'], ['own', 'nav.sortCustom']];
-const VIEW_ITEMS = [['covers', 'grid', 'library.covers'], ['rows', 'rows', 'library.list'], ['series', 'series', 'library.series']];
+const VIEW_ITEMS = [['covers', 'grid', 'library.covers'], ['rows', 'rows', 'library.list']];
+const seriesFoldKey = name => String(name || '').normalize('NFKC').toLocaleLowerCase('tr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 function normalizeView(saved) {
-    const view = { kind: 'all', shelf: 'all', toRead: false, show: 'covers', ...saved };
+    const view = { kind: 'all', shelf: 'all', toRead: false, show: 'covers', collapsedSeries: [], ...saved };
     if (view.kind === '') view.kind = 'all';
     if (view.shelf === '*') { view.toRead = true; view.shelf = 'all'; }
     else if (view.shelf === '-') view.shelf = '';
     else if (view.shelf === '') view.shelf = 'all';
     if (view.show === 'list') view.show = 'rows';
+    if (view.show === 'series' || (view.show !== 'covers' && view.show !== 'rows')) view.show = 'covers';
+    if (!Array.isArray(view.collapsedSeries)) view.collapsedSeries = [];
     return view;
+}
+
+function nextDefaultSeriesName(existingNames, base) {
+    const taken = new Set(existingNames.map(name => name.toLocaleLowerCase('tr')));
+    if (!taken.has(base.toLocaleLowerCase('tr'))) return base;
+    for (let i = 2; i < 1000; i += 1) {
+        const candidate = `${base} ${i}`;
+        if (!taken.has(candidate.toLocaleLowerCase('tr'))) return candidate;
+    }
+    return `${base} ${Date.now()}`;
 }
 
 export function LibraryPage({ go, onAddFiles, registerAdded }) {
@@ -51,12 +65,19 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
     const [loadError, setLoadError] = useState('');
     const [editingBook, setEditingBook] = useState(null);
     const [confirmState, setConfirmState] = useState(null);
+    const [editingSeries, setEditingSeries] = useState(null);
+    const [seriesDraft, setSeriesDraft] = useState('');
+    const [openSeries, setOpenSeries] = useState(null);
 
     const pickerRef = useRef(null);
     const gridRef = useRef(null);
     const searchRef = useRef(null);
     const shelfNameRef = useRef(null);
     const shelfToggleRef = useRef(null);
+    const itemsRef = useRef([]);
+    const allSeriesGroupsRef = useRef([]);
+    const seriesQueueRef = useRef(Promise.resolve());
+    const seriesSeqRef = useRef(0);
     const aliveRef = useRef(true);
     const booksRef = useRef(books);
     const sortRef = useRef(sort);
@@ -150,16 +171,37 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
         else if (next === 'own' && !hadOrder) toast(t('cards.dragHint'));
     };
 
-    const handleReorder = useCallback(shown => {
+    const expandAllGroupedIds = useCallback((list, sortMode) => {
+        const sortedList = sortBooks(list, sortMode, locale());
+        return buildLibraryItems(sortedList, { sort: sortMode, loc: locale(), flat: false })
+            .flatMap(item => (item.type === 'series' ? item.books.map(book => book.id) : [item.book.id]));
+    }, []);
+
+    const handleReorder = useCallback(orderedKeys => {
+        const currentSort = sortRef.current;
+        const currentBooks = booksRef.current;
+        const byKey = new Map(itemsRef.current.map(item => [item.key, item]));
+        const bookIdSet = new Set(currentBooks.map(book => book.id));
+        const expanded = orderedKeys.flatMap(key => {
+            const item = byKey.get(key);
+            if (item) return item.type === 'series' ? item.books.map(book => book.id) : [item.book.id];
+            return bookIdSet.has(key) ? [key] : [];
+        });
+        if (!expanded.length) return;
+        const before = { sort: currentSort, order: sortBooks(currentBooks, 'own', locale()).map(book => book.id) };
+        const all = expandAllGroupedIds(currentBooks, currentSort);
+        void saveOrder('own', mergeOrder(all, expanded));
+        toast(t(before.sort === 'own' ? 'cards.orderSaved' : 'cards.orderSwitched'), [t('common.undo'), () => saveOrder(before.sort, before.order)]);
+    }, [saveOrder, expandAllGroupedIds]);
+
+    const handleReorderSeriesBooks = useCallback((seriesName, orderedBookIds) => {
         const currentSort = sortRef.current;
         const currentBooks = booksRef.current;
         const before = { sort: currentSort, order: sortBooks(currentBooks, 'own', locale()).map(book => book.id) };
-        const all = sortBooks(currentBooks, currentSort, locale()).map(book => book.id);
-        void saveOrder('own', mergeOrder(all, shown));
+        const all = expandAllGroupedIds(currentBooks, currentSort);
+        void saveOrder('own', mergeOrder(all, orderedBookIds));
         toast(t(before.sort === 'own' ? 'cards.orderSaved' : 'cards.orderSwitched'), [t('common.undo'), () => saveOrder(before.sort, before.order)]);
-    }, [saveOrder]);
-
-    useSortable(gridRef, { onMove: handleReorder, enabled: view.show !== 'series' });
+    }, [saveOrder, expandAllGroupedIds]);
 
     const effectiveShelf = view.shelf !== 'all' && view.shelf !== '' && !shelves.includes(view.shelf) ? 'all' : view.shelf;
     const sorted = useMemo(() => sortBooks(books, sort, locale()), [books, sort]);
@@ -168,8 +210,189 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
         [sorted, view, effectiveShelf, rawSearch]
     );
     const resume = !view.toRead ? latestReadingBook(sorted) : null;
-    const seriesGroups = useMemo(() => (view.show === 'series' ? groupSeries(shown) : []), [view.show, shown]);
-    const hasSeries = seriesGroups.some(group => group.name);
+    const allSeriesGroups = useMemo(() => groupSeries(sorted, { preserveOrder: sort === 'own' }), [sorted, sort]);
+    const libraryItems = useMemo(
+        () => buildLibraryItems(shown, { sort, loc: locale(), flat: view.show === 'rows' || terms.length > 0 }),
+        [shown, sort, language, view.show, terms.length]
+    );
+    const seriesNames = useMemo(() => allSeriesGroups.filter(g => g.name).map(g => g.name), [allSeriesGroups]);
+    const seriesByBook = useMemo(() => {
+        const map = new Map();
+        for (const group of allSeriesGroups) {
+            if (!group.name) continue;
+            for (const book of group.books) map.set(book.id, group.name);
+        }
+        return map;
+    }, [allSeriesGroups]);
+    const openedSeries = useMemo(
+        () => (openSeries ? allSeriesGroups.find(g => g.name === openSeries) || null : null),
+        [openSeries, allSeriesGroups]
+    );
+    itemsRef.current = libraryItems;
+    allSeriesGroupsRef.current = allSeriesGroups;
+
+    const applySeriesChange = useCallback((ids, nextSeries, { rollback, message } = {}) => {
+        const idSet = new Set(ids);
+        const snapshots = booksRef.current.filter(b => idSet.has(b.id)).map(b => [b.id, b.series ?? null]);
+        const seq = ++seriesSeqRef.current;
+        setBooks(prev => prev.map(book => (idSet.has(book.id) ? { ...book, series: nextSeries } : book)));
+        const run = async () => {
+            try {
+                const { books: updated } = await saveSeries(ids, nextSeries);
+                if (!aliveRef.current) return;
+                if (seq === seriesSeqRef.current) {
+                    const byId = new Map(updated.map(book => [book.id, book]));
+                    setBooks(prev => prev.map(book => (byId.has(book.id) ? { ...book, ...byId.get(book.id) } : book)));
+                }
+                if (message && seq === seriesSeqRef.current) {
+                    const undo = rollback ? () => {
+                        const groups = new Map();
+                        for (const [id, prior] of snapshots) {
+                            const key = prior === null ? '__null' : prior;
+                            if (!groups.has(key)) groups.set(key, { value: prior, ids: [] });
+                            groups.get(key).ids.push(id);
+                        }
+                        const undoSeq = ++seriesSeqRef.current;
+                        setBooks(prev => prev.map(book => {
+                            const hit = snapshots.find(([id]) => id === book.id);
+                            return hit ? { ...book, series: hit[1] } : book;
+                        }));
+                        setEditingSeries(null);
+                        setOpenSeries(null);
+                        seriesQueueRef.current = seriesQueueRef.current.then(async () => {
+                            try {
+                                for (const { value, ids: groupIds } of groups.values()) await saveSeries(groupIds, value);
+                            } catch {
+                                if (aliveRef.current && undoSeq === seriesSeqRef.current) toast(t('library.seriesSaveFailed'));
+                            }
+                        });
+                    } : null;
+                    toast(message, undo ? [t('common.undo'), undo] : undefined);
+                }
+            } catch {
+                if (!aliveRef.current) return;
+                if (seq === seriesSeqRef.current) {
+                    setBooks(prev => prev.map(book => {
+                        const hit = snapshots.find(([id]) => id === book.id);
+                        return hit ? { ...book, series: hit[1] } : book;
+                    }));
+                    toast(t('library.seriesSaveFailed'));
+                }
+            }
+        };
+        seriesQueueRef.current = seriesQueueRef.current.then(run, run);
+        return seriesQueueRef.current;
+    }, []);
+
+    const handleStack = useCallback((draggedKey, targetKey) => {
+        const draggedBook = booksRef.current.find(book => book.id === draggedKey);
+        if (!draggedBook || draggedKey === targetKey) return;
+        const targetItem = itemsRef.current.find(item => item.key === targetKey);
+        const targetSeriesName = targetItem?.type === 'series'
+            ? targetItem.name
+            : (seriesByBook.get(targetKey) || '');
+
+        // When using custom order, place the dragged book right at the target's position so the series stays where dropped.
+        const placeBesideTarget = anchorId => {
+            if (sortRef.current !== 'own' || !anchorId) return;
+            const order = expandAllGroupedIds(booksRef.current, 'own').filter(id => id !== draggedBook.id);
+            const at = order.indexOf(anchorId);
+            if (at >= 0) {
+                order.splice(at + 1, 0, draggedBook.id);
+                void saveOrder('own', order);
+            }
+        };
+
+        if (targetSeriesName) {
+            const group = allSeriesGroupsRef.current.find(g => g.name === targetSeriesName);
+            placeBesideTarget(group?.books[group.books.length - 1]?.id || targetKey);
+            void applySeriesChange([draggedBook.id], targetSeriesName, {
+                rollback: true,
+                message: t('library.seriesAdded', { title: draggedBook.title, name: targetSeriesName })
+            });
+            return;
+        }
+        const targetBook = booksRef.current.find(book => book.id === targetKey);
+        if (!targetBook) return;
+        const existingNames = allSeriesGroupsRef.current.filter(g => g.name).map(g => g.name);
+        const newName = nextDefaultSeriesName(existingNames, t('library.newSeriesDefault'));
+        placeBesideTarget(targetBook.id);
+        setEditingSeries(newName);
+        setSeriesDraft(newName);
+        void applySeriesChange([targetBook.id, draggedBook.id], newName, {
+            rollback: true,
+            message: t('library.seriesCreated', { name: newName })
+        });
+    }, [applySeriesChange, expandAllGroupedIds, saveOrder, seriesByBook]);
+
+    const stackLabel = useCallback(({ target }) => {
+        const targetSeries = target?.dataset.series || '';
+        return targetSeries ? t('library.seriesAddBadge', { name: targetSeries }) : t('library.seriesCreateBadge');
+    }, []);
+
+    const startRenameSeries = useCallback(name => {
+        setEditingSeries(name);
+        setSeriesDraft(name);
+    }, []);
+
+    const toggleSeriesCollapsed = useCallback(name => {
+        const key = seriesFoldKey(name);
+        if (!key) return;
+        setView(prev => {
+            const list = Array.isArray(prev.collapsedSeries) ? prev.collapsedSeries : [];
+            const nextList = list.includes(key) ? list.filter(k => k !== key) : [...list, key];
+            const next = { ...prev, collapsedSeries: nextList };
+            kept.set('library', next);
+            return next;
+        });
+    }, []);
+
+    const collapsedSet = useMemo(() => new Set(view.collapsedSeries || []), [view.collapsedSeries]);
+
+    const renameSeriesTo = useCallback((oldName, nextNameRaw) => {
+        const nextName = nextNameRaw.trim();
+        setEditingSeries(null);
+        if (!nextName || nextName === oldName) return;
+        const group = allSeriesGroupsRef.current.find(g => g.name === oldName);
+        if (!group?.books.length) return;
+        const oldKey = seriesFoldKey(oldName), newKey = seriesFoldKey(nextName);
+        if (oldKey && newKey && oldKey !== newKey && view.collapsedSeries?.includes(oldKey)) {
+            updateView({ collapsedSeries: view.collapsedSeries.map(k => (k === oldKey ? newKey : k)) });
+        }
+        setOpenSeries(current => (current === oldName ? nextName : current));
+        void applySeriesChange(group.books.map(book => book.id), nextName, {
+            rollback: true,
+            message: t('library.seriesRenamed')
+        });
+    }, [applySeriesChange, view.collapsedSeries, updateView]);
+
+    const commitRenameSeries = useCallback(oldName => renameSeriesTo(oldName, seriesDraft), [renameSeriesTo, seriesDraft]);
+
+    const ungroupSeries = useCallback(name => {
+        const group = allSeriesGroupsRef.current.find(g => g.name === name);
+        if (!group?.books.length) return;
+        if (editingSeries === name) setEditingSeries(null);
+        if (openSeries === name) setOpenSeries(null);
+        void applySeriesChange(group.books.map(book => book.id), '', {
+            rollback: true,
+            message: t('library.seriesUngrouped', { name })
+        });
+    }, [editingSeries, openSeries, applySeriesChange]);
+
+    const removeBookFromSeries = useCallback(book => {
+        void applySeriesChange([book.id], '', {
+            rollback: true,
+            message: t('library.seriesRemoved', { title: book.title })
+        });
+    }, [applySeriesChange]);
+
+    useSortable(gridRef, {
+        onMove: handleReorder,
+        onStack: handleStack,
+        stackLabel,
+        enabled: true,
+        canStack: view.show === 'covers' && !terms.length
+    });
 
     function toggleShelfForm(next = !shelfFormOpen) {
         setShelfStatus('');
@@ -271,8 +494,6 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
             : effectiveShelf !== 'all'
                 ? 'library.shelfEmpty'
                 : 'library.typeEmpty';
-
-    let seriesTone = 0;
 
     return (
         <div className="library-shell">
@@ -431,36 +652,64 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
                     data-view={view.show === 'rows' ? 'list' : view.show}
                     data-searching={String(terms.length > 0)}
                 >
-                    {!loadError && shown.length > 0 && view.show !== 'series' && shown.map((book, index) => (
-                        <BookCard
-                            key={book.id}
-                            book={book}
-                            tone={index}
-                            onEdit={setEditingBook}
-                            onDelete={requestDeleteBook}
-                            onReset={requestResetBook}
-                            onTextReady={() => void load()}
-                        />
-                    ))}
-                    {!loadError && shown.length > 0 && view.show === 'series' && seriesGroups.map(({ name, books: groupBooks }) => (
-                        <Fragment key={name || '__none'}>
-                            <h2 className="library-series">
-                                <span>{name || t(hasSeries ? 'cards.otherBooks' : 'cards.noSeries')}</span>
-                                <span>{t('app.bookCount', { count: groupBooks.length })}</span>
-                            </h2>
-                            {groupBooks.map(book => (
+                    {!loadError && libraryItems.flatMap((item, index) => {
+                        if (item.type === 'series' && collapsedSet.has(seriesFoldKey(item.name))) {
+                            return [(
+                                <SeriesCard
+                                    key={item.key}
+                                    item={item}
+                                    tone={index}
+                                    editing={editingSeries === item.name}
+                                    draft={seriesDraft}
+                                    onDraftChange={setSeriesDraft}
+                                    onStartRename={startRenameSeries}
+                                    onCommitRename={commitRenameSeries}
+                                    onCancelRename={() => setEditingSeries(null)}
+                                    onOpen={setOpenSeries}
+                                    onExpand={toggleSeriesCollapsed}
+                                    onUngroup={ungroupSeries}
+                                />
+                            )];
+                        }
+                        if (item.type === 'series') {
+                            return item.books.map((book, bIdx) => (
                                 <BookCard
                                     key={book.id}
                                     book={book}
-                                    tone={seriesTone++}
+                                    tone={index + bIdx}
+                                    series={item.name}
+                                    seriesStart={bIdx === 0}
+                                    seriesEnd={bIdx === item.books.length - 1}
+                                    seriesCount={item.books.length}
+                                    seriesEditing={editingSeries === item.name}
+                                    seriesDraft={seriesDraft}
+                                    onSeriesDraftChange={setSeriesDraft}
+                                    onStartRenameSeries={startRenameSeries}
+                                    onCommitRenameSeries={commitRenameSeries}
+                                    onCancelRenameSeries={() => setEditingSeries(null)}
+                                    onCollapseSeries={toggleSeriesCollapsed}
+                                    onUngroupSeries={ungroupSeries}
+                                    onRemoveFromSeries={removeBookFromSeries}
                                     onEdit={setEditingBook}
                                     onDelete={requestDeleteBook}
                                     onReset={requestResetBook}
                                     onTextReady={() => void load()}
                                 />
-                            ))}
-                        </Fragment>
-                    ))}
+                            ));
+                        }
+                        return [(
+                            <BookCard
+                                key={item.book.id}
+                                book={item.book}
+                                tone={index}
+                                series={seriesByBook.get(item.book.id) || ''}
+                                onEdit={setEditingBook}
+                                onDelete={requestDeleteBook}
+                                onReset={requestResetBook}
+                                onTextReady={() => void load()}
+                            />
+                        )];
+                    })}
                 </div>
                 <div className="library-empty-slot">
                     {loadError && <p className="library-message library-error">{loadError}</p>}
@@ -469,10 +718,26 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
                         : <p className="library-message">{t(emptyMessageKey)}</p>)}
                 </div>
             </main>
+            {openedSeries && (
+                <SeriesFolderDialog
+                    series={openedSeries}
+                    onClose={() => setOpenSeries(null)}
+                    onRename={renameSeriesTo}
+                    onUngroup={ungroupSeries}
+                    onReorderBooks={handleReorderSeriesBooks}
+                    onRemoveBook={removeBookFromSeries}
+                    onEditBook={setEditingBook}
+                    onDeleteBook={requestDeleteBook}
+                    onResetBook={requestResetBook}
+                    onTextReady={() => void load()}
+                />
+            )}
             {editingBook && (
                 <BookEditDialog
                     book={editingBook}
                     shelves={shelves}
+                    seriesNames={seriesNames}
+                    effectiveSeries={seriesByBook.get(editingBook.id) || ''}
                     onClose={() => setEditingBook(null)}
                     onChange={updated => setBooks(prev => prev.map(item => (item.id === updated.id ? { ...item, ...updated } : item)))}
                     onGone={removed => setBooks(prev => prev.filter(item => item.id !== removed.id))}

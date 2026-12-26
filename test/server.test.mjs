@@ -212,3 +212,27 @@ test('an old server with several accounts: each keeps their own library, and who
     assert.deepEqual([accounts.isBlocked("o'ne"), accounts.isBlocked('two')], [false, true]);
     accounts.close();
 });
+
+test('series can be created, renamed, and ungrouped via /api/series and /api/books/:id', async t => {
+    const { call } = await startServer(t);
+    const a = (await call('POST', '/books?name=alpha.epub', makeEpub({ title: 'Alpha', chapters: 1, paragraphs: 1 }))).json;
+    const b = (await call('POST', '/books?name=beta.epub', makeEpub({ title: 'Beta', chapters: 1, paragraphs: 1 }))).json;
+    assert.equal((await call('PATCH', '/series', { ids: [], series: 'Yeni seri' })).status, 400);
+    assert.equal((await call('PATCH', '/series', { ids: [a.id, b.id], series: '   ' })).status, 400);
+
+    const created = await call('PATCH', '/series', { ids: [a.id, b.id], series: 'Yeni seri' });
+    assert.equal(created.status, 200);
+    assert.deepEqual(created.json.books.map(book => book.series), ['Yeni seri', 'Yeni seri']);
+
+    const renamed = await call('PATCH', '/series', { ids: [a.id, b.id], series: 'Klasikler' });
+    assert.equal(renamed.status, 200);
+    assert.deepEqual(renamed.json.books.map(book => book.series), ['Klasikler', 'Klasikler']);
+
+    const removed = await call('PATCH', `/books/${a.id}`, { series: '' });
+    assert.equal(removed.status, 200);
+    assert.equal(removed.json.series, '');
+
+    const lib = (await call('GET', '/library')).json;
+    assert.equal(lib.books.find(x => x.id === a.id).series, '');
+    assert.equal(lib.books.find(x => x.id === b.id).series, 'Klasikler');
+});

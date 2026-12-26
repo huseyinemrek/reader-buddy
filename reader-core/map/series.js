@@ -49,7 +49,9 @@ export function groupLibrarySeries(books = [], savedSeries = []) {
     };
 
     for (const book of books) {
-        if (!book?.id) continue;
+        if (!book?.id || book.series === '') continue;
+        const manual = typeof book.series === 'string' ? book.series.trim() : '';
+        if (manual) { put(manual, book, volumeOf(book.title)?.volume ?? 9999); continue; }
         const fixed = assigned.get(book.id);
         if (fixed) { put(fixed.name, book, fixed.order); continue; }
         const parsed = volumeOf(book.title);

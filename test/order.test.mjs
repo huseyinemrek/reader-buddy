@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterBooks, groupSeries, latestReadingBook, mergeOrder, sortBooks, volumeOf } from '../reader-core/order.js';
+import { buildLibraryItems, filterBooks, groupSeries, latestReadingBook, mergeOrder, sortBooks, volumeOf } from '../reader-core/order.js';
 import { KINDS, classifyKind } from '../reader-core/kinds.js';
 
 const named = titles => titles.map((title, i) => ({ id: `b${i}`, title, added: i }));
@@ -24,6 +24,48 @@ test('a series stands in the order of its volumes, its companion after them, oth
         ['Harry Potter', ['Harry Potter 1 - A', 'Harry Potter 3 - C', 'Harry Potter and the Cursed Child']],
         ['', ['Sapiens', 'Dune 1']]
     ]);
+});
+
+test('manual series group arbitrary books, respect ungrouping, and optionally preserve custom order', () => {
+    const books = [
+        { id: '1', title: 'Sapiens', series: 'Harari' },
+        { id: '2', title: 'Homo Deus', series: 'Harari' },
+        { id: '3', title: 'Harry Potter 1', series: '' },
+        { id: '4', title: 'Harry Potter 2', series: null },
+        { id: '5', title: 'Dune', series: null }
+    ];
+    assert.deepEqual(groupSeries(books).map(({ name, books: list }) => [name, list.map(b => b.id)]), [
+        ['Harari', ['1', '2']],
+        ['', ['3', '4', '5']]
+    ]);
+    const customOrder = [
+        { id: 'b', title: 'Dune 2', series: 'Dune' },
+        { id: 'a', title: 'Dune 1', series: 'Dune' }
+    ];
+    assert.deepEqual(groupSeries(customOrder, { preserveOrder: true })[0].books.map(b => b.id), ['b', 'a']);
+    assert.deepEqual(groupSeries(customOrder, { preserveOrder: false })[0].books.map(b => b.id), ['a', 'b']);
+});
+
+test('buildLibraryItems places series folders inline alongside books and keeps dragged folder position', () => {
+    const books = [
+        { id: 'b1', title: 'Sapiens', place: 0, added: 1, read: 10 },
+        { id: 'b2', title: 'Homo Deus', place: 1, added: 2, read: 20 },
+        { id: 'hp1', title: 'Harry Potter 1 - Stone', place: 2, added: 3, read: 5 },
+        { id: 'hp2', title: 'Harry Potter 2 - Chamber', place: 3, added: 4, read: 50 },
+        { id: 'b3', title: 'Dune', place: 4, added: 5, read: 15 }
+    ];
+    // Custom order puts Harry Potter folder right after the 2nd book.
+    const ownItems = buildLibraryItems(books, { sort: 'own' });
+    assert.deepEqual(ownItems.map(i => i.type === 'series' ? `${i.name}(${i.books.length})` : i.book.title), [
+        'Sapiens', 'Homo Deus', 'Harry Potter(2)', 'Dune'
+    ]);
+    // Recent order puts Harry Potter first because hp2 was read most recently (50).
+    const recentItems = buildLibraryItems(books, { sort: 'recent' });
+    assert.deepEqual(recentItems.map(i => i.type === 'series' ? i.name : i.book.title), [
+        'Harry Potter', 'Homo Deus', 'Dune', 'Sapiens'
+    ]);
+    // Flat mode (list or search) expands every book individually.
+    assert.equal(buildLibraryItems(books, { sort: 'own', flat: true }).length, 5);
 });
 
 test('moving books among those shown leaves the others where they are', () => {

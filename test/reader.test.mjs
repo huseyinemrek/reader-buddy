@@ -761,3 +761,121 @@ test('selection popup stays hidden during drag, sits in one row without covering
     await page.keyboard.press('Escape');
     assert.deepEqual(problems, []);
 });
+
+test('covers view supports per-series ordered and folder modes on the same page with drag-to-stack and whole-series dragging', { skip }, async t => {
+    const { page, site, add, call, problems, settled } = await openSite(t);
+    for (const title of ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon']) await add(`${title}.epub`, makeEpub({ title, chapters: 1, paragraphs: 1 }));
+    await call('PATCH', '/library', { sort: 'title' });
+    await page.goto(site);
+    await page.waitForSelector('.book');
+
+    // View switch has only Kapak (default) and Liste; compact/ordered toggle lives on each series itself.
+    assert.deepEqual(await page.$$eval('.library-view-switch button[data-view]', els => els.map(b => [b.dataset.view, b.getAttribute('aria-pressed')])), [
+        ['covers', 'true'],
+        ['rows', 'false']
+    ]);
+    assert.equal(await page.$('.library-view-switch button[data-series-style]'), null);
+
+    const itemNames = () => page.$$eval('.library-grid > [data-id]', items => {
+        const out = [];
+        const seenSeries = new Set();
+        for (const el of items) {
+            if (el.classList.contains('series-card')) {
+                out.push(`${el.dataset.series}(${el.querySelector('.series-folder-count').textContent})`);
+            } else if (el.dataset.series) {
+                if (!seenSeries.has(el.dataset.series)) {
+                    seenSeries.add(el.dataset.series);
+                    const count = el.querySelector('.series-eyebrow-count')?.textContent || '';
+                    out.push(`${el.dataset.series}(${count})`);
+                }
+            } else {
+                out.push(el.querySelector('.name').textContent);
+            }
+        }
+        return out;
+    });
+    const coverCenter = async index => {
+        const box = await (await page.$$('.library-grid > [data-id] .cover'))[index].boundingBox();
+        return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+
+    assert.deepEqual(await itemNames(), ['Alpha', 'Beta', 'Delta', 'Epsilon', 'Gamma']);
+    const [ax, ay] = await coverCenter(0);
+    const [bx, by] = await coverCenter(1);
+
+    // Drag Alpha onto Beta's cover center and hold briefly to trigger folder-like "+ Seri oluştur".
+    await page.mouse.move(ax, ay);
+    await page.mouse.down();
+    await page.mouse.move(bx, by, { steps: 8 });
+    await page.waitForSelector('.stack-badge', { timeout: 2000 });
+    assert.match(await page.$eval('.stack-badge', el => el.textContent), /Seri oluştur/u);
+    assert.ok(await page.$('.book-card.stack-target'));
+    await page.mouse.up();
+
+    // Immediately creates inline series cards with eyebrow "SERİ" badge, "Yeni seri", and focused rename input.
+    await page.waitForSelector('.series-eyebrow .library-series-input');
+    assert.match(await page.$eval('.series-eyebrow-tag', el => el.textContent), /Seri/iu);
+    const editState = await page.evaluate(() => {
+        const input = document.querySelector('.series-eyebrow .library-series-input');
+        return {
+            value: input.value,
+            focused: document.activeElement === input,
+            selected: input.selectionStart === 0 && input.selectionEnd === input.value.length
+        };
+    });
+    assert.deepEqual(editState, { value: 'Yeni seri', focused: true, selected: true });
+
+    // Type a custom series name and press Enter.
+    await page.keyboard.type('Favorilerim');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.library-series-input'));
+    await settled();
+    assert.deepEqual(await itemNames(), ['Delta', 'Epsilon', 'Favorilerim(2)', 'Gamma']);
+
+    // Drag Gamma onto a Favorilerim card to add Gamma inside.
+    const gammaBox = await page.$eval('.library-grid > [data-series=""]:last-of-type .cover', el => {
+        const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    });
+    const favBox = await page.$eval('.library-grid > [data-series="Favorilerim"] .cover', el => {
+        const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    });
+    await page.mouse.move(...gammaBox);
+    await page.mouse.down();
+    await page.mouse.move(...favBox, { steps: 8 });
+    await page.waitForSelector('.stack-badge', { timeout: 2000 });
+    assert.match(await page.$eval('.stack-badge', el => el.textContent), /Favorilerim/u);
+    await page.mouse.up();
+    await settled();
+    assert.deepEqual(await itemNames(), ['Delta', 'Epsilon', 'Favorilerim(3)']);
+
+    // Drag the entire Favorilerim series via its eyebrow grip handle between Delta and Epsilon (mid-row inline!).
+    const handleBox = await page.$eval('.series-eyebrow .series-drag-grip', el => {
+        const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    });
+    const epsBox = await page.$eval('.library-grid > [data-series=""]:nth-of-type(2) .cover', el => {
+        const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    });
+    await page.mouse.move(...handleBox);
+    await page.mouse.down();
+    await page.mouse.move(...epsBox, { steps: 6 });
+    await page.mouse.up();
+    await settled();
+    assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(3)', 'Epsilon']);
+
+    // Collapse ONLY this series via its own eyebrow compact button -> persists as a folder card in the exact same spot.
+    await page.click('.series-eyebrow-mode');
+    await page.waitForSelector('.series-card');
+    assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(3)', 'Epsilon']);
+    await page.reload();
+    await page.waitForSelector('.series-card');
+    assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(3)', 'Epsilon']);
+    await page.click('.series-card .series-open');
+    await page.waitForSelector('dialog.series-folder-dialog[open]');
+    assert.equal(await page.$$eval('dialog.series-folder-dialog .book-card', els => els.length), 3);
+    await page.keyboard.press('Escape');
+    // Expand it back to ordered inline cards from the folder card's button.
+    await page.click('.series-card .remove-series-icon');
+    await page.waitForSelector('.series-eyebrow');
+    assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(3)', 'Epsilon']);
+    assert.deepEqual(problems, []);
+});
