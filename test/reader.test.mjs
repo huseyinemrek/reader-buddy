@@ -197,22 +197,60 @@ test('the page has its own colour, and every setting of the look works and stays
     const choose = value => page.evaluate(wanted => document.querySelector(`[data-text-align=${wanted}]`).click(), value);
     assert.notEqual(await style('.text', 'backgroundColor'), await style('body', 'backgroundColor'));
     await click('Ayarlar');
-    for (const [label, value] of [['Yazı Boyutu', '30'], ['Satır Aralığı', '1.5'], ['Paragraf Aralığı', '3'], ['Kenar Boşluğu', '30'], ['Sayfa Genişliği', '600'], ['Yazı Tipi', 'system']]) await set(label, value);
+    for (const [label, value] of [['Yazı Boyutu', '30'], ['Satır Aralığı', '1.5'], ['Paragraf Aralığı', '3'], ['Kenar Boşluğu', '30'], ['Sayfa Genişliği', '600'], ['Yazı Tipi', 'monoBold']]) await set(label, value);
+    assert.deepEqual(await page.evaluate(() => ({
+        dataFont: document.documentElement.dataset.font,
+        family: getComputedStyle(document.querySelector('.text p')).fontFamily,
+        bodyWeight: getComputedStyle(document.querySelector('.text p')).fontWeight,
+        headingWeight: getComputedStyle(document.querySelector('.text h1, .text h2')).fontWeight
+    })), {
+        dataFont: 'monoBold',
+        family: '"Atkinson Hyperlegible Mono", ui-monospace, "Cascadia Mono", "Roboto Mono", monospace',
+        bodyWeight: '700',
+        headingWeight: '800'
+    });
+    assert.equal(await page.$$eval('.theme-slot-btn', els => els.length), 5);
+    assert.equal(await page.$eval('.theme-slot-btn[data-slot="4"]', el => el.classList.contains('is-empty-custom')), true);
     await click('Sayfa Rengi (İç Kısım)');
     await page.waitForSelector('dialog.color-studio-modal[open] hex-color-picker');
-    await page.evaluate(() => {
+    const setPickerColor = hex => page.evaluate(value => {
         const picker = document.querySelector('dialog.color-studio-modal hex-color-picker');
-        picker.dispatchEvent(new CustomEvent('color-changed', { detail: { value: '#202d38' } }));
-    });
+        picker.dispatchEvent(new CustomEvent('color-changed', { detail: { value } }));
+    }, hex);
+    await setPickerColor('#202d38');
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#202d38');
     await page.click('.studio-save-btn');
     assert.equal(await page.$$eval('.saved-color-slot.filled', els => els.length), 1);
+    // Overwriting a built-in preset (slot 2) requires confirmation: cancel preserves default, confirm overwrites.
     await page.click('.studio-theme-slot-btn[data-theme-slot="1"]');
-    await page.click('.scheme-chip:nth-child(2)');
-    assert.notEqual(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#202d38');
+    await page.waitForSelector('dialog.confirm-modal[open]');
+    await page.click('dialog.confirm-modal .mode-btn');
+    await page.waitForFunction(() => !document.querySelector('dialog.confirm-modal[open]'));
+    assert.equal(await page.$eval('.theme-slot-btn[data-slot="1"]', el => el.classList.contains('is-custom')), false);
+    await page.click('.studio-theme-slot-btn[data-theme-slot="1"]');
+    await page.waitForSelector('dialog.confirm-modal[open]');
+    await page.click('dialog.confirm-modal .jump-submit-btn');
+    await page.waitForFunction(() => !document.querySelector('dialog.confirm-modal[open]'));
+    assert.equal(await page.$eval('.theme-slot-btn[data-slot="1"]', el => el.classList.contains('is-custom')), true);
+    // First save into empty custom slot 5 needs no confirmation; overwriting custom slot 5 asks confirmation and keeps previous custom as 6th theme.
+    await page.click('.studio-theme-slot-btn[data-theme-slot="4"]');
+    assert.equal(await page.$('dialog.confirm-modal[open]'), null);
+    assert.equal(await page.$eval('.theme-slot-btn[data-slot="4"]', el => el.classList.contains('is-empty-custom')), false);
+    await setPickerColor('#3b2430');
+    await page.click('.studio-theme-slot-btn[data-theme-slot="4"]');
+    await page.waitForSelector('dialog.confirm-modal[open]');
+    await page.click('dialog.confirm-modal .jump-submit-btn');
+    await page.waitForFunction(() => !document.querySelector('dialog.confirm-modal[open]'));
+    await page.waitForSelector('.studio-restore-btn');
     await page.click('.color-studio-card .close-btn');
     await page.waitForFunction(() => !document.querySelector('dialog.color-studio-modal[open]'));
-    // Clicking overridden theme slot 2 restores the saved custom #202d38 page color.
+    // Reverting custom slot restores #202d38 (6th theme backup) and keeps #3b2430 available to toggle back.
+    assert.equal(await page.$eval('.theme-restore-btn', el => el.hidden), false);
+    await page.click('.theme-restore-btn');
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#202d38');
+    await page.click('.theme-restore-btn');
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#3b2430');
+    // Clicking overridden preset slot 2 restores the saved custom #202d38 page color.
     await page.click('.theme-slot-btn[data-slot="1"]');
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#202d38');
     await choose('left');

@@ -12,22 +12,42 @@ import { BOOK_EXT, LARGEST_BOOK, LARGEST_COVER, removeTempUploads } from '../mid
 
 const KINDS = ['book', 'notes', 'article', 'other', null];
 const SORTS = ['recent', 'added', 'title', 'own'];
-const THEME_SLOTS = 4;
+const THEME_SLOTS = 5;
 const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
 const IMAGES = { '89504e47': 'png', 'ffd8ff': 'jpg', '52494646': 'webp', '47494638': 'gif' };   // by the first bytes of the file
 
-function sanitizeThemeSlots(raw) {
-    if (!Array.isArray(raw) || raw.length !== THEME_SLOTS) return null;
+function sanitizeThemeColor(slot) {
+    if (slot === null) return null;
+    if (!slot || typeof slot !== 'object' || Array.isArray(slot)) return undefined;
+    const { side, page, ink, name } = slot;
+    if (![side, page, ink].every(c => typeof c === 'string' && HEX_COLOR.test(c))) return undefined;
+    const cleanName = typeof name === 'string' ? name.trim().slice(0, 30) : '';
+    return { side: side.toLowerCase(), page: page.toLowerCase(), ink: ink.toLowerCase(), ...(cleanName ? { name: cleanName } : {}) };
+}
+
+function sanitizeThemeSlots(raw, { allowLegacy4 = false } = {}) {
+    if (!Array.isArray(raw)) return null;
+    if (raw.length !== THEME_SLOTS && !(allowLegacy4 && raw.length === 4)) return null;
     const out = [];
     for (const slot of raw) {
-        if (slot === null) { out.push(null); continue; }
-        if (!slot || typeof slot !== 'object' || Array.isArray(slot)) return null;
-        const { side, page, ink, name } = slot;
-        if (![side, page, ink].every(c => typeof c === 'string' && HEX_COLOR.test(c))) return null;
-        const cleanName = typeof name === 'string' ? name.trim().slice(0, 30) : '';
-        out.push({ side: side.toLowerCase(), page: page.toLowerCase(), ink: ink.toLowerCase(), ...(cleanName ? { name: cleanName } : {}) });
+        const clean = sanitizeThemeColor(slot);
+        if (clean === undefined) return null;
+        out.push(clean);
     }
+    while (out.length < THEME_SLOTS) out.push(null);
     return out;
+}
+
+function readStoredThemes(raw) {
+    const empty = { slots: Array(THEME_SLOTS).fill(null), previousCustom: null };
+    if (Array.isArray(raw)) {
+        const slots = sanitizeThemeSlots(raw, { allowLegacy4: true });
+        return slots ? { slots, previousCustom: null } : empty;
+    }
+    if (!raw || typeof raw !== 'object') return empty;
+    const slots = sanitizeThemeSlots(raw.slots, { allowLegacy4: true });
+    const previousCustom = sanitizeThemeColor(raw.previousCustom ?? null);
+    return { slots: slots || empty.slots, previousCustom: previousCustom === undefined ? null : previousCustom };
 }
 
 const imageTypeOf = buffer => {
@@ -99,16 +119,17 @@ export function createBooksController(quota = null) {
             return { json: {} };
         },
         getThemes: req => {
-            const raw = req.library.store.setting('themes', Array(THEME_SLOTS).fill(null));
-            const slots = sanitizeThemeSlots(raw) || Array(THEME_SLOTS).fill(null);
-            return { json: { slots } };
+            const raw = req.library.store.setting('themes', null);
+            return { json: readStoredThemes(raw) };
         },
         putThemes: async req => {
-            const { slots } = await body(req);
-            const clean = sanitizeThemeSlots(slots);
-            if (!clean) throw new Refusal(400, 'server.badThemes');
-            req.library.store.keepSetting('themes', clean);
-            return { json: { slots: clean } };
+            const payload = await body(req);
+            const cleanSlots = sanitizeThemeSlots(payload?.slots);
+            const cleanPrev = payload && 'previousCustom' in payload ? sanitizeThemeColor(payload.previousCustom) : null;
+            if (!cleanSlots || cleanPrev === undefined) throw new Refusal(400, 'server.badThemes');
+            const stored = { slots: cleanSlots, previousCustom: cleanPrev };
+            req.library.store.keepSetting('themes', stored);
+            return { json: stored };
         },
         createShelf: async req => {
             const name = written((await body(req)).name, 80, 'library.shelfName');

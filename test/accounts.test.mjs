@@ -459,24 +459,26 @@ test('signInWithGoogle configures select_account popup and authErrorMessage loca
     }
 });
 
-test('each user account has 4 isolated overridable theme slots via /api/themes', async t => {
+test('each user account has 5 isolated theme slots plus 1 previous custom backup (6 themes) via /api/themes', async t => {
     const { call } = await startAuthServer(t);
     const alice = signToken({ sub: 'uid-alice-t', email: 'alice-t@example.com' });
     const bob = signToken({ sub: 'uid-bob-t', email: 'bob-t@example.com' });
 
     const initial = await call('GET', '/themes', undefined, bearer(alice));
     assert.equal(initial.status, 200);
-    assert.deepEqual(initial.json.slots, [null, null, null, null]);
+    assert.deepEqual(initial.json, { slots: [null, null, null, null, null], previousCustom: null });
 
-    // Reject wrong slot count or malformed hex colors.
-    assert.equal((await call('PUT', '/themes', { slots: [null, null] }, bearer(alice))).status, 400);
-    assert.equal((await call('PUT', '/themes', { slots: [{ side: 'red', page: '#111111', ink: '#ffffff' }, null, null, null] }, bearer(alice))).status, 400);
+    // Reject wrong slot count or malformed hex colors in slots or previousCustom.
+    assert.equal((await call('PUT', '/themes', { slots: [null, null, null, null] }, bearer(alice))).status, 400);
+    assert.equal((await call('PUT', '/themes', { slots: [{ side: 'red', page: '#111111', ink: '#ffffff' }, null, null, null, null] }, bearer(alice))).status, 400);
+    assert.equal((await call('PUT', '/themes', { slots: [null, null, null, null, null], previousCustom: { side: '#111111', page: 'bad', ink: '#ffffff' } }, bearer(alice))).status, 400);
 
-    // Alice overrides slot 2 (index 1); Bob still sees defaults.
-    const custom = [null, { side: '#162028', page: '#202d38', ink: '#e6dec8' }, null, null];
-    const saved = await call('PUT', '/themes', { slots: custom }, bearer(alice));
+    // Alice overrides preset slot 2, sets custom slot 5, and stores a 6th backup custom theme; Bob still sees defaults.
+    const slots = [null, { side: '#162028', page: '#202d38', ink: '#e6dec8' }, null, null, { side: '#1f1520', page: '#3b2430', ink: '#f2e6d8' }];
+    const previousCustom = { side: '#101820', page: '#182430', ink: '#d8e4f0' };
+    const saved = await call('PUT', '/themes', { slots, previousCustom }, bearer(alice));
     assert.equal(saved.status, 200);
-    assert.deepEqual(saved.json.slots, custom);
-    assert.deepEqual((await call('GET', '/themes', undefined, bearer(alice))).json.slots, custom);
-    assert.deepEqual((await call('GET', '/themes', undefined, bearer(bob))).json.slots, [null, null, null, null]);
+    assert.deepEqual(saved.json, { slots, previousCustom });
+    assert.deepEqual((await call('GET', '/themes', undefined, bearer(alice))).json, { slots, previousCustom });
+    assert.deepEqual((await call('GET', '/themes', undefined, bearer(bob))).json, { slots: [null, null, null, null, null], previousCustom: null });
 });

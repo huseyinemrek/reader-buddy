@@ -256,16 +256,36 @@ export function openColorStudio({ slots, activeSlot, getColor, onPick, getPrevie
     const renderThemeSlots = () => {
         if (!themeSlots || !themeSlotsBar) return;
         const row = themeSlotsBar.querySelector('.studio-theme-slots-row');
-        row.replaceChildren(...themeSlots.list().map(item => h('button', {
-            type: 'button', class: 'studio-theme-slot-btn', 'data-theme-slot': String(item.index),
-            title: `${t('colorStudio.saveToSlot')} · ${item.index + 1}`,
-            onclick: () => { themeSlots.save(item.index); renderThemeSlots(); }
+        const nodes = themeSlots.list().map(item => h('button', {
+            type: 'button',
+            class: `studio-theme-slot-btn${item.preset ? '' : ' is-custom-slot'}`,
+            'data-theme-slot': String(item.index),
+            title: `${t('colorStudio.saveToSlot')} · ${item.preset ? item.index + 1 : t('settings.themeCustom')}`,
+            onclick: async () => { await themeSlots.save(item.index); renderThemeSlots(); }
         },
-            h('span', {
-                class: 'studio-theme-slot-swatch',
-                style: `background: ${item.page}; color: ${item.ink}; border-color: ${item.side === item.page ? 'rgba(255,255,255,0.28)' : item.side}`
-            }, 'A'),
-            h('span', { class: 'studio-theme-slot-label' }, `${item.index + 1}`))));
+            item.empty
+                ? h('span', { class: 'studio-theme-slot-swatch is-empty' }, icon('add'))
+                : h('span', {
+                    class: 'studio-theme-slot-swatch',
+                    style: `background: ${item.page}; color: ${item.ink}; border-color: ${item.side === item.page ? 'rgba(255,255,255,0.28)' : item.side}`
+                }, 'A'),
+            h('span', { class: 'studio-theme-slot-label' }, item.preset ? String(item.index + 1) : t('settings.themeCustomShort'))));
+        const prev = themeSlots.previous?.();
+        if (prev && themeSlots.restorePrevious) {
+            nodes.push(h('button', {
+                type: 'button', class: 'studio-restore-btn',
+                title: t('settings.restorePreviousCustom'),
+                onclick: () => { if (themeSlots.restorePrevious()) sync(); }
+            },
+                h('span', {
+                    class: 'theme-restore-swatch',
+                    'aria-hidden': 'true',
+                    style: `background: ${prev.page}; color: ${prev.ink}; border-color: ${prev.side === prev.page ? 'rgba(255,255,255,0.35)' : prev.side}`
+                }, 'A'),
+                icon('undo'),
+                h('span', {}, t('settings.restorePreviousCustomShort'))));
+        }
+        row.replaceChildren(...nodes);
     };
 
     const dialog = h('dialog', {

@@ -535,25 +535,36 @@ button.theme-save-toggle.active {
     color: var(--ui-accent);
 }
 
-.theme-presets { display: flex; gap: 10px; flex-wrap: wrap; }
+.theme-presets { display: flex; gap: 8px; flex-wrap: wrap; }
 
 button.theme-btn {
-    width: 40px;
-    height: 40px;
-    min-height: 40px;
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
     padding: 0;
     border-radius: 50%;
     border: 2.5px solid;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font: 700 0.95rem/1 var(--ui-display);
-    transition: transform 0.2s, outline-color 0.16s;
+    font: 700 0.92rem/1 var(--ui-display);
+    transition: transform 0.2s, outline-color 0.16s, border-color 0.16s;
 }
 
-button.theme-btn .icon { width: 18px; height: 18px; }
+button.theme-btn .icon { width: 17px; height: 17px; }
 button.theme-btn:hover { transform: scale(1.1); }
 button.theme-btn.active { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
+button.theme-slot-btn.is-empty-custom {
+    border: 2px dashed rgba(138, 193, 179, 0.55);
+    background: rgba(138, 193, 179, 0.08);
+    color: var(--ui-accent);
+}
+
+button.theme-slot-btn.is-empty-custom:hover {
+    border-color: var(--ui-accent);
+    background: rgba(138, 193, 179, 0.18);
+}
 
 .theme-presets.is-picking button.theme-slot-btn {
     outline: 2px dashed var(--ui-accent);
@@ -592,6 +603,38 @@ button.theme-reset-slots {
 }
 
 button.theme-reset-slots:hover { color: #fff; }
+
+button.theme-restore-btn {
+    margin-top: 10px;
+    width: 100%;
+    min-height: 34px;
+    padding: 5px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--ui-border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--ui-text);
+    font-size: 0.78rem;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+button.theme-restore-btn .icon { width: 14px; height: 14px; color: var(--ui-accent); flex: none; }
+button.theme-restore-btn:hover { border-color: var(--ui-accent); background: rgba(138, 193, 179, 0.12); }
+
+.theme-restore-swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 700 0.64rem/1 var(--ui-display);
+    flex: none;
+}
 
 .reading-mode-presets { display: flex; gap: 10px; }
 
@@ -1186,6 +1229,13 @@ button.studio-theme-slot-btn:hover {
     transform: translateY(-1px);
 }
 
+button.studio-theme-slot-btn.is-custom-slot {
+    border-color: rgba(138, 193, 179, 0.42);
+    background: rgba(138, 193, 179, 0.08);
+}
+
+button.studio-theme-slot-btn.is-custom-slot .studio-theme-slot-label { color: var(--ui-accent); }
+
 .studio-theme-slot-swatch {
     width: 24px;
     height: 24px;
@@ -1197,10 +1247,36 @@ button.studio-theme-slot-btn:hover {
     font: 700 0.76rem/1 var(--ui-display);
 }
 
+.studio-theme-slot-swatch.is-empty {
+    border: 1.5px dashed rgba(138, 193, 179, 0.6);
+    background: rgba(138, 193, 179, 0.08);
+    color: var(--ui-accent);
+}
+
+.studio-theme-slot-swatch.is-empty .icon { width: 13px; height: 13px; }
+
 .studio-theme-slot-label {
     font-variant-numeric: tabular-nums;
     color: var(--ui-muted);
 }
+
+button.studio-restore-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 11px 4px 7px;
+    border-radius: 999px;
+    border: 1px dashed rgba(138, 193, 179, 0.45);
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--ui-text);
+    font-size: 0.78rem;
+    font-weight: 600;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+button.studio-restore-btn .icon { width: 14px; height: 14px; color: var(--ui-accent); }
+button.studio-restore-btn:hover { border-color: var(--ui-accent); background: rgba(138, 193, 179, 0.14); }
 
 .settings-content select {
     width: 100%;
@@ -1889,6 +1965,14 @@ button.pdf-zoom-btn.active {
 .epub .chapter :not(img, svg, svg *) { line-height: inherit !important; hyphens: manual !important; -webkit-hyphens: manual !important; }
 .epub .chapter { margin: 0 !important; padding: 0 !important; width: auto !important; max-width: none !important; font-size: 1em !important; }
 :root:not([data-font="book"]) .epub .chapter :not(pre, code, kbd, samp, tt, svg *) { font-family: inherit !important; }
+:root[data-font="monoBold"] .text { font-weight: 700; font-variant-ligatures: none; }
+:root[data-font="monoBold"] .text :where(p, li, dd, dt, blockquote, figcaption, td, span, a, em, i, div, section, article, pre, code) {
+    font-weight: 700 !important;
+    font-variant-ligatures: none;
+}
+:root[data-font="monoBold"] .text :is(b, strong, h1, h2, h3, h4, h5, h6, th),
+:root[data-font="monoBold"] .text :is(b, strong, h1, h2, h3, h4, h5, h6, th) :where(span, a, em, i) { font-weight: 800 !important; }
+:root[data-font="monoBold"] .epub .chapter :is(pre, code, kbd, samp, tt) { font-family: inherit !important; }
 .epub { overflow-wrap: break-word; hyphens: manual; -webkit-hyphens: manual; }
 .epub pre { white-space: pre-wrap; }
 /* Many books give their cells no room, and the words of two columns then touch. */

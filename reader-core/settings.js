@@ -5,7 +5,9 @@ import { t } from '../frontend/src/i18n/index.js';
 import { mountOcr } from './ocr.js';
 import { openColorStudio, normalizeHex } from './color-studio.js';
 
-const THEME_SLOT_COUNT = 4;
+const PRESET_SLOT_COUNT = 4;
+const CUSTOM_SLOT_INDEX = 4;
+const THEME_SLOT_COUNT = 5;
 const THEME_SLOTS_KEY = 'look.themes';
 const DEFAULT_SLOTS = [
     { id: 'dark', labelKey: 'settings.themeDark', side: '#181818', page: '#333333', ink: '#cca922' },
@@ -13,54 +15,131 @@ const DEFAULT_SLOTS = [
     { id: 'sepia', labelKey: 'settings.themeSepia', side: '#e4dcc8', page: '#f4ecd8', ink: '#5b4636' },
     { id: 'oled', labelKey: 'settings.themeOled', side: '#000000', page: '#0a0a0a', ink: '#d1d1d1' }
 ];
-const sanitizeSlots = raw => Array.isArray(raw) && raw.length === THEME_SLOT_COUNT
-    ? raw.map(slot => {
-        if (!slot || typeof slot !== 'object') return null;
-        const side = normalizeHex(slot.side, true), page = normalizeHex(slot.page, true), ink = normalizeHex(slot.ink, true);
-        return side && page && ink ? { side, page, ink } : null;
-    })
-    : Array(THEME_SLOT_COUNT).fill(null);
+const sanitizeThemeColor = slot => {
+    if (!slot || typeof slot !== 'object') return null;
+    const side = normalizeHex(slot.side, true), page = normalizeHex(slot.page, true), ink = normalizeHex(slot.ink, true);
+    return side && page && ink ? { side, page, ink } : null;
+};
+const sanitizeSlots = raw => {
+    if (!Array.isArray(raw) || (raw.length !== THEME_SLOT_COUNT && raw.length !== PRESET_SLOT_COUNT)) return Array(THEME_SLOT_COUNT).fill(null);
+    const out = raw.map(sanitizeThemeColor);
+    while (out.length < THEME_SLOT_COUNT) out.push(null);
+    return out;
+};
+const sanitizeStoredThemes = raw => Array.isArray(raw)
+    ? { slots: sanitizeSlots(raw), previousCustom: null }
+    : raw && typeof raw === 'object'
+        ? { slots: sanitizeSlots(raw.slots), previousCustom: sanitizeThemeColor(raw.previousCustom) }
+        : { slots: Array(THEME_SLOT_COUNT).fill(null), previousCustom: null };
 
-let customSlots = sanitizeSlots(kept.get(THEME_SLOTS_KEY, null));
+let { slots: customSlots, previousCustom } = sanitizeStoredThemes(kept.get(THEME_SLOTS_KEY, null));
 const slotListeners = new Set();
 const notifySlots = () => { for (const fn of slotListeners) fn(); };
+const sameTheme = (a, b) => Boolean(a && b) && a.side.toLowerCase() === b.side.toLowerCase() && a.page.toLowerCase() === b.page.toLowerCase() && a.ink.toLowerCase() === b.ink.toLowerCase();
 
 export function resolvedThemeSlots() {
-    return DEFAULT_SLOTS.map((base, index) => {
+    const presets = DEFAULT_SLOTS.map((base, index) => {
         const own = customSlots[index];
         return own
-            ? { index, id: `slot-${index + 1}`, custom: true, label: t('settings.themeSlotCustom', { slot: index + 1 }), ...own }
-            : { index, id: base.id, custom: false, label: t(base.labelKey), side: base.side, page: base.page, ink: base.ink };
+            ? { index, id: `slot-${index + 1}`, preset: true, custom: true, empty: false, label: t('settings.themeSlotCustom', { slot: index + 1 }), ...own }
+            : { index, id: base.id, preset: true, custom: false, empty: false, label: t(base.labelKey), side: base.side, page: base.page, ink: base.ink };
     });
+    const ownCustom = customSlots[CUSTOM_SLOT_INDEX];
+    return [
+        ...presets,
+        ownCustom
+            ? { index: CUSTOM_SLOT_INDEX, id: 'custom', preset: false, custom: true, empty: false, label: t('settings.themeCustom'), ...ownCustom }
+            : { index: CUSTOM_SLOT_INDEX, id: 'custom', preset: false, custom: false, empty: true, label: t('settings.themeCustomEmpty'), side: null, page: null, ink: null }
+    ];
 }
 
-function persistSlots(next) {
-    customSlots = sanitizeSlots(next);
-    kept.set(THEME_SLOTS_KEY, customSlots);
+export function getPreviousCustomTheme() { return previousCustom ? { ...previousCustom } : null; }
+
+function persistThemes(nextSlots, nextPrevious = previousCustom) {
+    customSlots = sanitizeSlots(nextSlots);
+    previousCustom = sanitizeThemeColor(nextPrevious);
+    const payload = { slots: customSlots, previousCustom };
+    kept.set(THEME_SLOTS_KEY, payload);
     notifySlots();
-    api('/themes', { method: 'PUT', body: { slots: customSlots } }).catch(() => { /* Kept locally if offline. */ });
+    api('/themes', { method: 'PUT', body: payload }).catch(() => { /* Kept locally if offline. */ });
 }
 
-export function saveThemeSlot(index, { side, page, ink }) {
-    if (index < 0 || index >= THEME_SLOT_COUNT) return;
+export async function saveThemeSlot(index, { side, page, ink }, { askConfirm, onApply } = {}) {
+    if (index < 0 || index >= THEME_SLOT_COUNT) return false;
+    const nextColor = sanitizeThemeColor({ side, page, ink });
+    if (!nextColor) return false;
+
+    if (index < PRESET_SLOT_COUNT) {
+        const current = resolvedThemeSlots()[index];
+        if (askConfirm) {
+            const ok = await askConfirm({
+                title: t('settings.presetOverwriteTitle'),
+                message: t('settings.presetOverwriteConfirm', { name: current.label }),
+                confirmLabel: t('settings.themeOverwriteAction')
+            });
+            if (!ok) return false;
+        }
+        const next = [...customSlots];
+        next[index] = nextColor;
+        persistThemes(next);
+        toast(t('settings.themeSlotSaved', { slot: index + 1 }));
+        return true;
+    }
+
+    const existingCustom = customSlots[CUSTOM_SLOT_INDEX];
+    if (existingCustom && sameTheme(existingCustom, nextColor)) {
+        toast(t('settings.customThemeSaved'));
+        return true;
+    }
+    if (existingCustom && askConfirm) {
+        const ok = await askConfirm({
+            title: t('settings.customOverwriteTitle'),
+            message: t('settings.customOverwriteConfirm'),
+            confirmLabel: t('settings.themeOverwriteAction')
+        });
+        if (!ok) return false;
+    }
     const next = [...customSlots];
-    next[index] = { side: side.toLowerCase(), page: page.toLowerCase(), ink: ink.toLowerCase() };
-    persistSlots(next);
-    toast(t('settings.themeSlotSaved', { slot: index + 1 }));
+    next[CUSTOM_SLOT_INDEX] = nextColor;
+    const nextPrev = existingCustom || previousCustom;
+    persistThemes(next, nextPrev);
+    if (existingCustom) {
+        toast(t('settings.customThemeUpdated'), [t('settings.restorePreviousCustomShort'), () => {
+            const restored = restorePreviousCustomTheme();
+            if (restored && onApply) onApply(restored);
+        }]);
+    } else {
+        toast(t('settings.customThemeSaved'));
+    }
+    return true;
+}
+
+export function restorePreviousCustomTheme() {
+    if (!previousCustom) return null;
+    const restored = { ...previousCustom };
+    const displaced = customSlots[CUSTOM_SLOT_INDEX];
+    const next = [...customSlots];
+    next[CUSTOM_SLOT_INDEX] = restored;
+    persistThemes(next, displaced || null);
+    toast(t('settings.customThemeRestored'));
+    return restored;
 }
 
 export function resetThemeSlots() {
-    persistSlots(Array(THEME_SLOT_COUNT).fill(null));
+    const next = [...customSlots];
+    for (let i = 0; i < PRESET_SLOT_COUNT; i += 1) next[i] = null;
+    persistThemes(next);
     toast(t('settings.themeSlotsReset'));
 }
 
 function syncSlotsFromServer(signal) {
     api('/themes', { signal }).then(data => {
         if (!data?.slots) return;
-        const remote = sanitizeSlots(data.slots);
-        if (JSON.stringify(remote) !== JSON.stringify(customSlots)) {
-            customSlots = remote;
-            kept.set(THEME_SLOTS_KEY, customSlots);
+        const remote = sanitizeStoredThemes(data);
+        if (JSON.stringify(remote) !== JSON.stringify({ slots: customSlots, previousCustom })) {
+            customSlots = remote.slots;
+            previousCustom = remote.previousCustom;
+            kept.set(THEME_SLOTS_KEY, remote);
             notifySlots();
         }
     }).catch(() => { /* Keep local cache offline. */ });
@@ -70,9 +149,10 @@ const FONTS = {
     Inter: ['settings.fontInter', "'Inter', 'Noto Sans', sans-serif"],
     Outfit: ['settings.fontOutfit', "'Outfit', 'Noto Sans', sans-serif"],
     Lora: ['settings.fontLora', "'Lora', 'Noto Serif', serif"],
+    monoBold: ['settings.fontMonoBold', "'Atkinson Hyperlegible Mono', ui-monospace, 'Cascadia Mono', 'Roboto Mono', monospace"],
     system: ['settings.fontSystem', 'system-ui, -apple-system, sans-serif']
 };
-const WEB_FONTS = 'https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,600;1,400&family=Outfit:wght@400;600&display=swap';
+const WEB_FONTS = 'https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:ital,wght@0,700;0,800;1,700;1,800&family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,600;1,400&family=Outfit:wght@400;600&display=swap';
 const COLORS = [['side', 'settings.bgOuter'], ['page', 'settings.bgPage'], ['ink', 'settings.textColor']];
 const SLIDERS = [
     ['size', 'settings.fontSize', 14, 48, 1, 'px'],
@@ -118,11 +198,12 @@ export function apply() {
 }
 export function change(values) { Object.assign(settings, values); kept.set('look.now', settings); apply(); }
 
-const isSlotActive = slot => !settings.original && settings.side.toLowerCase() === slot.side && settings.page.toLowerCase() === slot.page && settings.ink.toLowerCase() === slot.ink;
+const isSlotActive = slot => !slot.empty && !settings.original && settings.side.toLowerCase() === slot.side && settings.page.toLowerCase() === slot.page && settings.ink.toLowerCase() === slot.ink;
 
-/** The circular theme presets (Original + 4 user-overridable theme slots). */
-export function themes(changed, { editable = false, signal } = {}) {
+/** The circular theme presets (Original + 4 built-in presets + 1 custom slot with 6th backup theme). */
+export function themes(changed, { editable = false, askConfirm, signal } = {}) {
     let picking = false;
+    const applyTheme = theme => { changed({ side: theme.side, page: theme.page, ink: theme.ink, original: false }); refresh(); };
     const toggleBtn = editable ? h('button', {
         type: 'button', class: 'theme-save-toggle',
         onclick: () => { picking = !picking; refresh(); }
@@ -134,6 +215,14 @@ export function themes(changed, { editable = false, signal } = {}) {
     const pickBar = editable ? h('div', { class: 'theme-pick-bar', hidden: true },
         h('span', {}, t('settings.themeSavePick')),
         resetBtn) : null;
+    const restoreSwatch = editable ? h('span', { class: 'theme-restore-swatch', 'aria-hidden': 'true' }, 'A') : null;
+    const restoreBtn = editable ? h('button', {
+        type: 'button', class: 'theme-restore-btn', hidden: true,
+        onclick: () => {
+            const restored = restorePreviousCustomTheme();
+            if (restored) applyTheme(restored);
+        }
+    }, restoreSwatch, icon('undo'), h('span', {}, t('settings.restorePreviousCustom'))) : null;
 
     const origBtn = h('button', {
         type: 'button', class: 'theme-btn', 'data-theme': 'original',
@@ -144,17 +233,18 @@ export function themes(changed, { editable = false, signal } = {}) {
 
     const slotBtns = Array.from({ length: THEME_SLOT_COUNT }, (_, i) => h('button', {
         type: 'button', class: 'theme-btn theme-slot-btn', 'data-slot': String(i),
-        onclick: () => {
-            if (picking) {
-                saveThemeSlot(i, { side: settings.side, page: settings.page, ink: settings.ink });
-                if (settings.original) changed({ original: false });
-                picking = false;
-                refresh();
+        onclick: async () => {
+            const slot = resolvedThemeSlots()[i];
+            if (picking || slot.empty) {
+                const ok = await saveThemeSlot(i, { side: settings.side, page: settings.page, ink: settings.ink }, { askConfirm, onApply: applyTheme });
+                if (ok) {
+                    if (settings.original) changed({ original: false });
+                    picking = false;
+                    refresh();
+                }
                 return;
             }
-            const slot = resolvedThemeSlots()[i];
-            changed({ side: slot.side, page: slot.page, ink: slot.ink, original: false });
-            refresh();
+            applyTheme(slot);
         }
     }));
 
@@ -162,7 +252,8 @@ export function themes(changed, { editable = false, signal } = {}) {
     const group = h('div', { class: 'setting-group theme-presets-group' },
         h('div', { class: 'theme-header-row' }, h('label', {}, t('settings.themePresets')), toggleBtn),
         row,
-        pickBar);
+        pickBar,
+        restoreBtn);
 
     const setPressed = (btn, active) => {
         const flag = String(active);
@@ -172,7 +263,8 @@ export function themes(changed, { editable = false, signal } = {}) {
 
     function refresh() {
         const slots = resolvedThemeSlots();
-        const hasCustom = slots.some(s => s.custom);
+        const hasOverriddenPreset = slots.slice(0, PRESET_SLOT_COUNT).some(s => s.custom);
+        const prev = getPreviousCustomTheme();
         setPressed(origBtn, Boolean(settings.original));
         row.classList.toggle('is-picking', picking);
         if (toggleBtn) {
@@ -180,19 +272,36 @@ export function themes(changed, { editable = false, signal } = {}) {
             toggleBtn.classList.toggle('active', picking);
         }
         if (pickBar) pickBar.hidden = !picking;
-        if (resetBtn) resetBtn.hidden = !hasCustom;
+        if (resetBtn) resetBtn.hidden = !hasOverriddenPreset;
+        if (restoreBtn && restoreSwatch) {
+            restoreBtn.hidden = !prev;
+            if (prev) {
+                restoreSwatch.style.background = prev.page;
+                restoreSwatch.style.color = prev.ink;
+                restoreSwatch.style.borderColor = prev.side === prev.page ? 'rgba(255, 255, 255, 0.35)' : prev.side;
+            }
+        }
         slots.forEach((slot, i) => {
             const btn = slotBtns[i];
-            const label = picking ? `${t('settings.themeSave')} · ${i + 1}` : slot.label;
+            const label = picking ? `${t('settings.themeSave')} · ${slot.preset ? i + 1 : t('settings.themeCustom')}` : slot.label;
             if (btn.title !== label) { btn.title = label; btn.setAttribute('aria-label', label); }
             if (btn.dataset.theme !== slot.id) btn.dataset.theme = slot.id;
-            const border = slot.side === slot.page ? 'rgba(255, 255, 255, 0.28)' : slot.side;
-            if (btn.style.background !== slot.page) btn.style.background = slot.page;
-            if (btn.style.color !== slot.ink) btn.style.color = slot.ink;
-            if (btn.style.borderColor !== border) btn.style.borderColor = border;
-            const glyph = picking ? String(i + 1) : 'A';
-            if (btn.textContent !== glyph) btn.textContent = glyph;
             btn.classList.toggle('is-custom', slot.custom);
+            btn.classList.toggle('is-custom-slot', !slot.preset);
+            btn.classList.toggle('is-empty-custom', slot.empty);
+            if (slot.empty) {
+                btn.style.background = '';
+                btn.style.color = '';
+                btn.style.borderColor = '';
+                if (!btn.querySelector('svg')) btn.replaceChildren(icon('add'));
+            } else {
+                const border = slot.side === slot.page ? 'rgba(255, 255, 255, 0.28)' : slot.side;
+                if (btn.style.background !== slot.page) btn.style.background = slot.page;
+                if (btn.style.color !== slot.ink) btn.style.color = slot.ink;
+                if (btn.style.borderColor !== border) btn.style.borderColor = border;
+                const glyph = picking ? String(i + 1) : 'A';
+                if (btn.querySelector('svg') || btn.textContent !== glyph) btn.textContent = glyph;
+            }
             setPressed(btn, !picking && isSlotActive(slot));
         });
     }
@@ -223,7 +332,7 @@ export function panel(changed, { pdf = false, isPrinted = null, bookId = '', boo
         btn.classList.toggle('active', active);
     };
     syncSlotsFromServer(signal);
-    const themeGroup = themes(values => { changed(values); sync(); }, { editable: true, signal });
+    const themeGroup = themes(values => { changed(values); sync(); }, { editable: true, askConfirm, signal });
     const syncThemes = () => themeGroup.refresh();
 
     const modeScroll = h('button', { type: 'button', class: 'mode-btn', 'data-mode': 'scroll', onclick: () => { if (settings.mode !== 'scroll') { changed({ mode: 'scroll' }); sync(); } } }, icon('scroll'), ' ', t('settings.modeScroll'));
@@ -277,10 +386,20 @@ export function panel(changed, { pdf = false, isPrinted = null, bookId = '', boo
             getPreviewColors: () => ({ side: settings.side, page: settings.page, ink: settings.ink }),
             themeSlots: printed ? null : {
                 list: resolvedThemeSlots,
-                save: index => {
-                    saveThemeSlot(index, { side: settings.side, page: settings.page, ink: settings.ink });
-                    if (settings.original) changed({ original: false });
-                    syncThemes();
+                previous: getPreviousCustomTheme,
+                save: async index => {
+                    const ok = await saveThemeSlot(index, { side: settings.side, page: settings.page, ink: settings.ink }, {
+                        askConfirm,
+                        onApply: theme => { changed({ ...theme, original: false }); sync(); }
+                    });
+                    if (ok && settings.original) changed({ original: false });
+                    if (ok) sync();
+                    return ok;
+                },
+                restorePrevious: () => {
+                    const restored = restorePreviousCustomTheme();
+                    if (restored) { changed({ ...restored, original: false }); sync(); }
+                    return restored;
                 }
             }
         });
