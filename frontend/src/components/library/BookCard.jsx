@@ -136,7 +136,6 @@ export function BookCard({
                                     if (event.key === 'Enter') { event.preventDefault(); onCommitRenameSeries?.(series); }
                                     else if (event.key === 'Escape') { event.preventDefault(); onCancelRenameSeries?.(); }
                                 }}
-                                onBlur={() => onCommitRenameSeries?.(series)}
                             />
                             <button
                                 type="submit"
@@ -146,6 +145,16 @@ export function BookCard({
                                 onMouseDown={event => event.preventDefault()}
                             >
                                 <Icon name="check" />
+                            </button>
+                            <button
+                                type="button"
+                                className="library-series-action"
+                                title={t('common.cancel')}
+                                aria-label={t('common.cancel')}
+                                onMouseDown={event => event.preventDefault()}
+                                onClick={event => { event.stopPropagation(); onCancelRenameSeries?.(); }}
+                            >
+                                <Icon name="close" />
                             </button>
                         </form>
                     ) : (

@@ -242,7 +242,11 @@ export function useSortable(gridRef, { onMove, onStack, stackLabel, enabled = tr
                 onStackRef.current?.(card.dataset.id, stackTarget.dataset.id);
                 return;
             }
-            if (keep && ids().join() !== order) onMoveRef.current?.(ids());
+            if (keep && ids().join() !== order) {
+                const movedId = card.dataset.id;
+                const movedSeries = card.dataset.series || '';
+                onMoveRef.current?.(ids(), { movedId, movedSeries, isGroup: Boolean(group && group.length > 1) });
+            }
         }
 
         signal.addEventListener('abort', () => release(false));

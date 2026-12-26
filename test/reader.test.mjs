@@ -812,7 +812,7 @@ test('covers view supports per-series ordered and folder modes on the same page 
     assert.ok(await page.$('.book-card.stack-target'));
     await page.mouse.up();
 
-    // Immediately creates inline series cards with eyebrow "SERİ" badge, "Yeni seri", and focused rename input.
+    // Immediately shows inline preview eyebrow with "SERİ" badge, "Yeni seri", and focused rename input — NOT saved until confirmed.
     await page.waitForSelector('.series-eyebrow .library-series-input');
     assert.match(await page.$eval('.series-eyebrow-tag', el => el.textContent), /Seri/iu);
     const editState = await page.evaluate(() => {
@@ -824,8 +824,20 @@ test('covers view supports per-series ordered and folder modes on the same page 
         };
     });
     assert.deepEqual(editState, { value: 'Yeni seri', focused: true, selected: true });
+    assert.equal((await call('GET', '/library')).json.books.filter(b => b.series).length, 0, 'not persisted until confirmed');
 
-    // Type a custom series name and press Enter.
+    // Clicking cancel (×) removes the pending prompt without creating any series.
+    await page.click('.series-eyebrow-edit button[aria-label="İptal"]');
+    await page.waitForFunction(() => !document.querySelector('.library-series-input'));
+    assert.equal((await call('GET', '/library')).json.books.filter(b => b.series).length, 0, 'still no series after cancel');
+
+    // Stack Alpha onto Beta again, type a custom series name, and confirm with Enter.
+    await page.mouse.move(ax, ay);
+    await page.mouse.down();
+    await page.mouse.move(bx, by, { steps: 8 });
+    await page.waitForSelector('.stack-badge', { timeout: 2000 });
+    await page.mouse.up();
+    await page.waitForSelector('.series-eyebrow .library-series-input');
     await page.keyboard.type('Favorilerim');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.querySelector('.library-series-input'));

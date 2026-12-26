@@ -66,6 +66,7 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
     const [editingBook, setEditingBook] = useState(null);
     const [confirmState, setConfirmState] = useState(null);
     const [editingSeries, setEditingSeries] = useState(null);
+    const [pendingSeries, setPendingSeries] = useState(null); // { ids: [targetId, draggedId], name: 'Yeni seri' }
     const [seriesDraft, setSeriesDraft] = useState('');
     const [openSeries, setOpenSeries] = useState(null);
 
@@ -177,32 +178,6 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
             .flatMap(item => (item.type === 'series' ? item.books.map(book => book.id) : [item.book.id]));
     }, []);
 
-    const handleReorder = useCallback(orderedKeys => {
-        const currentSort = sortRef.current;
-        const currentBooks = booksRef.current;
-        const byKey = new Map(itemsRef.current.map(item => [item.key, item]));
-        const bookIdSet = new Set(currentBooks.map(book => book.id));
-        const expanded = orderedKeys.flatMap(key => {
-            const item = byKey.get(key);
-            if (item) return item.type === 'series' ? item.books.map(book => book.id) : [item.book.id];
-            return bookIdSet.has(key) ? [key] : [];
-        });
-        if (!expanded.length) return;
-        const before = { sort: currentSort, order: sortBooks(currentBooks, 'own', locale()).map(book => book.id) };
-        const all = expandAllGroupedIds(currentBooks, currentSort);
-        void saveOrder('own', mergeOrder(all, expanded));
-        toast(t(before.sort === 'own' ? 'cards.orderSaved' : 'cards.orderSwitched'), [t('common.undo'), () => saveOrder(before.sort, before.order)]);
-    }, [saveOrder, expandAllGroupedIds]);
-
-    const handleReorderSeriesBooks = useCallback((seriesName, orderedBookIds) => {
-        const currentSort = sortRef.current;
-        const currentBooks = booksRef.current;
-        const before = { sort: currentSort, order: sortBooks(currentBooks, 'own', locale()).map(book => book.id) };
-        const all = expandAllGroupedIds(currentBooks, currentSort);
-        void saveOrder('own', mergeOrder(all, orderedBookIds));
-        toast(t(before.sort === 'own' ? 'cards.orderSaved' : 'cards.orderSwitched'), [t('common.undo'), () => saveOrder(before.sort, before.order)]);
-    }, [saveOrder, expandAllGroupedIds]);
-
     const effectiveShelf = view.shelf !== 'all' && view.shelf !== '' && !shelves.includes(view.shelf) ? 'all' : view.shelf;
     const sorted = useMemo(() => sortBooks(books, sort, locale()), [books, sort]);
     const { inScope, shown, terms } = useMemo(
@@ -230,6 +205,15 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
     );
     itemsRef.current = libraryItems;
     allSeriesGroupsRef.current = allSeriesGroups;
+
+    const handleReorderSeriesBooks = useCallback((seriesName, orderedBookIds) => {
+        const currentSort = sortRef.current;
+        const currentBooks = booksRef.current;
+        const before = { sort: currentSort, order: sortBooks(currentBooks, 'own', locale()).map(book => book.id) };
+        const all = expandAllGroupedIds(currentBooks, currentSort);
+        void saveOrder('own', mergeOrder(all, orderedBookIds));
+        toast(t(before.sort === 'own' ? 'cards.orderSaved' : 'cards.orderSwitched'), [t('common.undo'), () => saveOrder(before.sort, before.order)]);
+    }, [saveOrder, expandAllGroupedIds]);
 
     const applySeriesChange = useCallback((ids, nextSeries, { rollback, message } = {}) => {
         const idSet = new Set(ids);
@@ -316,13 +300,10 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
         if (!targetBook) return;
         const existingNames = allSeriesGroupsRef.current.filter(g => g.name).map(g => g.name);
         const newName = nextDefaultSeriesName(existingNames, t('library.newSeriesDefault'));
-        placeBesideTarget(targetBook.id);
-        setEditingSeries(newName);
+        // Do NOT create/persist the series yet — wait for the user to confirm with the checkmark (or Enter).
+        setEditingSeries(null);
+        setPendingSeries({ ids: [targetBook.id, draggedBook.id], name: newName });
         setSeriesDraft(newName);
-        void applySeriesChange([targetBook.id, draggedBook.id], newName, {
-            rollback: true,
-            message: t('library.seriesCreated', { name: newName })
-        });
     }, [applySeriesChange, expandAllGroupedIds, saveOrder, seriesByBook]);
 
     const stackLabel = useCallback(({ target }) => {
@@ -367,6 +348,65 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
     }, [applySeriesChange, view.collapsedSeries, updateView]);
 
     const commitRenameSeries = useCallback(oldName => renameSeriesTo(oldName, seriesDraft), [renameSeriesTo, seriesDraft]);
+
+    const handleReorder = useCallback((orderedKeys, meta = {}) => {
+        const currentSort = sortRef.current;
+        const currentBooks = booksRef.current;
+        const byKey = new Map(itemsRef.current.map(item => [item.key, item]));
+        const bookById = new Map(currentBooks.map(book => [book.id, book]));
+        const expanded = orderedKeys.flatMap(key => {
+            const item = byKey.get(key);
+            if (item) return item.type === 'series' ? item.books.map(book => book.id) : [item.book.id];
+            return bookById.has(key) ? [key] : [];
+        });
+        if (!expanded.length) return;
+
+        // If a single book belonging to a series was dragged away from its series neighbors, remove it from the series.
+        if (meta.movedId && meta.movedSeries && !meta.isGroup && bookById.has(meta.movedId)) {
+            const movedBook = bookById.get(meta.movedId);
+            const at = expanded.indexOf(meta.movedId);
+            const sameSeries = id => Boolean(id && id !== meta.movedId && seriesByBook.get(id) === meta.movedSeries);
+            const touchesMate = sameSeries(expanded[at - 1]) || sameSeries(expanded[at + 1]);
+            const seriesHasOthers = currentBooks.some(b => b.id !== meta.movedId && seriesByBook.get(b.id) === meta.movedSeries);
+            if (seriesHasOthers && !touchesMate) {
+                const all = expandAllGroupedIds(currentBooks, currentSort);
+                void saveOrder('own', mergeOrder(all, expanded));
+                void applySeriesChange([meta.movedId], '', {
+                    rollback: true,
+                    message: t('library.seriesRemoved', { title: movedBook.title })
+                });
+                return;
+            }
+        }
+
+        const before = { sort: currentSort, order: sortBooks(currentBooks, 'own', locale()).map(book => book.id) };
+        const all = expandAllGroupedIds(currentBooks, currentSort);
+        void saveOrder('own', mergeOrder(all, expanded));
+        toast(t(before.sort === 'own' ? 'cards.orderSaved' : 'cards.orderSwitched'), [t('common.undo'), () => saveOrder(before.sort, before.order)]);
+    }, [saveOrder, expandAllGroupedIds, applySeriesChange, seriesByBook]);
+
+    const commitPendingSeries = useCallback(() => {
+        if (!pendingSeries) return;
+        const nextName = seriesDraft.trim() || pendingSeries.name;
+        const [targetId, draggedId] = pendingSeries.ids;
+        setPendingSeries(null);
+        if (sortRef.current === 'own' && targetId && draggedId) {
+            const order = expandAllGroupedIds(booksRef.current, 'own').filter(id => id !== draggedId);
+            const at = order.indexOf(targetId);
+            if (at >= 0) {
+                order.splice(at + 1, 0, draggedId);
+                void saveOrder('own', order);
+            }
+        }
+        void applySeriesChange(pendingSeries.ids, nextName, {
+            rollback: true,
+            message: t('library.seriesCreated', { name: nextName })
+        });
+    }, [pendingSeries, seriesDraft, applySeriesChange, expandAllGroupedIds, saveOrder]);
+
+    const cancelPendingSeries = useCallback(() => {
+        setPendingSeries(null);
+    }, []);
 
     const ungroupSeries = useCallback(name => {
         const group = allSeriesGroupsRef.current.find(g => g.name === name);
@@ -697,12 +737,22 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
                                 />
                             ));
                         }
+                        const isPendingAnchor = pendingSeries?.ids[0] === item.book.id;
+                        const isPendingMember = pendingSeries?.ids.includes(item.book.id);
                         return [(
                             <BookCard
                                 key={item.book.id}
                                 book={item.book}
                                 tone={index}
-                                series={seriesByBook.get(item.book.id) || ''}
+                                series={isPendingMember ? pendingSeries.name : (seriesByBook.get(item.book.id) || '')}
+                                seriesStart={Boolean(isPendingAnchor)}
+                                seriesEnd={false}
+                                seriesCount={isPendingMember ? pendingSeries.ids.length : 0}
+                                seriesEditing={Boolean(isPendingAnchor)}
+                                seriesDraft={seriesDraft}
+                                onSeriesDraftChange={setSeriesDraft}
+                                onCommitRenameSeries={commitPendingSeries}
+                                onCancelRenameSeries={cancelPendingSeries}
                                 onEdit={setEditingBook}
                                 onDelete={requestDeleteBook}
                                 onReset={requestResetBook}
