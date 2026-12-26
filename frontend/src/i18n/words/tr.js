@@ -241,6 +241,7 @@ const tr = {
         noAudio: 'Ses alınamadı.',
         voices: 'TTS API sesleri alınamadı.',
         noVoices: 'Kullanılabilecek ses yok.',
+        browserDefaultVoice: 'Tarayıcı varsayılan sesi',
         stoppedWithError: 'Sesli okuma durdu. {error}',
         needExtensionOrEdge: 'Sunucu üzerinden sesli okuma yalnız yönetici hesabında açıktır. Edge seslerini dinlemek için tarayıcı eklentisini indirin veya Microsoft Edge kullanın.',
         installExtension: 'Eklentiyi indir'

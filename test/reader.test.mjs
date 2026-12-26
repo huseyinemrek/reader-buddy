@@ -434,6 +434,58 @@ test('reading aloud in paged mode still turns the page after a word split across
     assert.deepEqual(problems, []);
 });
 
+test('reading aloud recovers when browser voice engine is selected but speechSynthesis.getVoices() is empty', { skip }, async t => {
+    const spokenApi = [];
+    const speech = {
+        voices: async () => [{ name: 'en-US-EmmaMultilingualNeural', locale: 'en-US' }],
+        say: async (text, voice) => {
+            spokenApi.push({ text, voice });
+            return { audio: silence(120), words: [[0, 0]] };
+        }
+    };
+    const { page, add, read, click, problems } = await openSite(t, 1000, { speech });
+    const book = await add('empty-voices.html', Buffer.from('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Voice Test</title></head><body><p>Hello from a cold browser start.</p></body></html>', 'utf8'));
+    await page.evaluateOnNewDocument(() => {
+        localStorage.setItem('voice.engine', JSON.stringify('browser'));
+        window.__browserUtterances = [];
+        const ss = window.speechSynthesis;
+        if (ss) {
+            ss.getVoices = () => [];
+            ss.speak = utterance => {
+                window.__browserUtterances.push({ text: utterance.text, lang: utterance.lang, voice: utterance.voice });
+                setTimeout(() => {
+                    utterance.onboundary?.({ name: 'word', charIndex: 0 });
+                    utterance.onend?.();
+                }, 40);
+            };
+            ss.cancel = () => {};
+        }
+    });
+    await read(book);
+
+    // 1. With API voices playable and speechSynthesis.getVoices() empty, pressing Play falls back to API instead of throwing "No voices available".
+    await click('Sesli Oku');
+    await page.waitForFunction(() => document.querySelector('.tts-toggle').dataset.state === 'playing', { timeout: 5000 });
+    assert.ok(spokenApi.length > 0, 'expected fallback to playable API voice when browser voices list is empty');
+    assert.equal(spokenApi[0].voice, 'en-US-EmmaMultilingualNeural');
+    await click('Sesli okumayı bitir');
+
+    // 2. Switching explicitly to browser engine while getVoices() is still empty uses the browser default voice and still speaks.
+    await page.evaluate(() => {
+        const src = document.querySelector('.tts-player-card select[aria-label="Ses kaynağı"]');
+        src.value = 'browser';
+        src.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const browserOption = await page.$eval('.tts-player-card select[aria-label="Ses Seçimi"]', s => ({ value: s.value, count: s.options.length }));
+    assert.deepEqual(browserOption, { value: '__default__', count: 1 });
+    await click('Sesli Oku');
+    await page.waitForFunction(() => window.__browserUtterances.length > 0, { timeout: 5000 });
+    const first = await page.evaluate(() => window.__browserUtterances[0]);
+    assert.equal(first.voice, null);
+    assert.equal(first.lang, 'en');
+    assert.deepEqual(problems, []);
+});
+
 test('a dragged book stays in its place while the hand holds still', { skip }, async t => {
     const { page, add, site } = await openSite(t);
     for (let i = 1; i <= 14; i += 1) await add(`Book ${i}.pdf`, makePdf([[[`${i}`, 60, 500]]]));

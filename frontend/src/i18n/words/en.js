@@ -241,6 +241,7 @@ const en = {
         noAudio: 'Couldn’t get the audio.',
         voices: 'Couldn’t get the TTS API’s voices.',
         noVoices: 'No voices available.',
+        browserDefaultVoice: 'Browser default voice',
         stoppedWithError: 'Reading aloud stopped. {error}',
         needExtensionOrEdge: 'Server-side speech streaming is only enabled for the admin account. To listen with Edge voices, install the browser extension or use Microsoft Edge.',
         installExtension: 'Get extension'

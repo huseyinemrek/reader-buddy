@@ -7,6 +7,7 @@ import { guessLanguage, stretches, voiceName } from './spoken.js';
 import { letterAt, light, rangeOf } from './text.js';
 
 const AHEAD = 4, SPEEDS = Array.from({ length: 36 }, (_, i) => Number((0.5 + i * 0.1).toFixed(1)));
+const DEFAULT_BROWSER_VOICE = '__default__';
 let serverVoicesCache = null;
 
 /** The voices of Microsoft, as the server lists them: asked for word by word and played as one file, so any speed is there at once. */
@@ -39,11 +40,18 @@ class ServerVoice {
 
 /** The voices of this browser and its system. */
 class BrowserVoice {
-    constructor(name, signal) { this.voice = speechSynthesis.getVoices().find(voice => voice.name === name); signal.addEventListener('abort', () => speechSynthesis.cancel(), { once: true }); this.signal = signal; }
+    constructor(name, signal, language = '') {
+        this.voice = name && name !== DEFAULT_BROWSER_VOICE ? speechSynthesis.getVoices().find(voice => voice.name === name) || null : null;
+        this.language = language;
+        signal.addEventListener('abort', () => speechSynthesis.cancel(), { once: true });
+        this.signal = signal;
+    }
     prepare(text) { return text; }
     say(text, { onword, speed }) {
         return new Promise((resolve, reject) => {
-            const words = Object.assign(new SpeechSynthesisUtterance(text), { voice: this.voice, lang: this.voice?.lang || '' });
+            const words = new SpeechSynthesisUtterance(text);
+            if (this.voice) words.voice = this.voice;
+            words.lang = this.voice?.lang || this.language || '';
             // Chrome's Google voices speak 4^(rate - 1) times as fast, and fall silent above 2.
             words.rate = /^Google /u.test(this.voice?.name) ? 1 + Math.log2(Math.min(4, speed)) / 2 : speed;
             words.onboundary = event => { if (event.name !== 'sentence') onword(event.charIndex); };
@@ -61,7 +69,7 @@ const maxSpeedFor = (kind, name) => kind === 'browser' && /Online \(Natural\)/u.
 const defaultSpeech = { voices: () => api('/speech/voices'), create: (name, signal) => new ServerVoice(name, signal) };
 
 export class Aloud {
-    state = 'idle'; at = null; near = true; restartOnResume = false; voicesLoaded = false; serverList = [];
+    state = 'idle'; at = null; near = true; restartOnResume = false; voicesLoaded = false; browserFallback = false; serverList = [];
     /** `reader`: its view, the place on the screen and `follow(place)`, which brings a place there. */
     constructor(reader, { signal, storage = kept, speech = null, markBlock = null, notify = toast, controls = null, onState = null } = {}) {
         this.reader = reader;
@@ -83,7 +91,7 @@ export class Aloud {
             else this.speed.value = String(savedSpeed);
             if (!this.source.options.length) this.source.replaceChildren(...sourceOptions());
             this.speed.addEventListener('change', () => this.speedChanged(), { signal });
-            this.source.addEventListener('change', () => { this.storage.set('voice.engine', this.source.value); this.populateVoices(); this.again(); }, { signal });
+            this.source.addEventListener('change', () => { this.browserFallback = false; this.storage.set('voice.engine', this.source.value); this.populateVoices(); this.again(); }, { signal });
             this.voice.addEventListener('change', () => { this.storage.set(`voice.${this.source.value}.${this.language}`, this.voice.value); this.updateSpeedLimits(); this.again(); }, { signal });
             this.prevBtn?.addEventListener('click', () => this.step(-1), { signal });
             this.nextBtn?.addEventListener('click', () => this.step(1), { signal });
@@ -98,7 +106,7 @@ export class Aloud {
             this.stopBtn = rowBtn('close', 'tts.stop', () => this.stop(), ' close-tts-btn');
 
             this.speed = h('select', { 'aria-label': t('tts.speed'), onchange: () => this.speedChanged() }, speedOptions());
-            this.source = h('select', { 'aria-label': t('tts.source'), onchange: () => { this.storage.set('voice.engine', this.source.value); this.populateVoices(); this.again(); } }, sourceOptions());
+            this.source = h('select', { 'aria-label': t('tts.source'), onchange: () => { this.browserFallback = false; this.storage.set('voice.engine', this.source.value); this.populateVoices(); this.again(); } }, sourceOptions());
             this.sourceRow = h('label', { class: 'tts-control-group', title: t('tts.source'), hidden: true }, icon('cloud'), this.source);
             this.voice = h('select', { 'aria-label': t('tts.voice'), onchange: () => { this.storage.set(`voice.${this.source.value}.${this.language}`, this.voice.value); this.updateSpeedLimits(); this.again(); } });
 
@@ -123,7 +131,16 @@ export class Aloud {
             const place = reader.view.placeAt({ x: event.clientX, y: event.clientY });
             if (place) { event.preventDefault(); this.read(place); }
         }, { signal });
-        globalThis.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (this.voicesLoaded) this.populateVoices(); }, { signal });
+        // Pre-warm asynchronous browser voice discovery (notably Android Chrome/Edge) before the user presses Play.
+        globalThis.speechSynthesis?.getVoices?.();
+        globalThis.speechSynthesis?.addEventListener?.('voiceschanged', () => {
+            if (!this.voicesLoaded) return;
+            if (this.browserFallback && this.state === 'idle' && globalThis.speechSynthesis.getVoices().length) {
+                this.browserFallback = false;
+                this.source.value = 'browser';
+            }
+            this.populateVoices();
+        }, { signal });
         signal.addEventListener('abort', () => this.stop());
     }
 
@@ -223,21 +240,35 @@ export class Aloud {
             : (serverVoicesCache ||= this.speech.voices().catch(() => { serverVoicesCache = null; return []; }));
         const { blocks } = this.reader.view, sample = blocks.slice(index, index + 30).map(block => block.textContent).join(' ');
         const nextLanguage = guessLanguage(sample, blocks[index]?.closest('[lang]')?.lang) || 'tr';
-        if (this.voicesLoaded && this.language === nextLanguage && this.voice.options.length) {
+        const browserReady = Boolean(globalThis.speechSynthesis?.getVoices().length);
+        const needsRefresh = (this.voice.value === DEFAULT_BROWSER_VOICE && browserReady) || (this.browserFallback && browserReady && this.state === 'idle');
+        if (this.voicesLoaded && this.language === nextLanguage && this.voice.options.length && !needsRefresh) {
             this.updateSpeechHint();
             return this.voice.value;
         }
         this.language = nextLanguage;
         this.serverList = await load;
-        if (globalThis.speechSynthesis && !globalThis.speechSynthesis.getVoices().length) {
-            await new Promise(resolve => {
-                globalThis.speechSynthesis.addEventListener('voiceschanged', resolve, { once: true });
-                setTimeout(resolve, 1200);
-            });
-        }
         this.sourceRow.hidden = !this.serverList.length;
         const wantedEngine = this.storage.get('voice.engine', this.serverList.length ? 'api' : 'browser');
-        this.source.value = wantedEngine === 'api' && this.serverList.length ? 'api' : 'browser';
+        // Android Edge leaves speechSynthesis.getVoices() empty until its native Read Aloud runs; wait briefly only when browser voices are requested.
+        if (wantedEngine === 'browser' && globalThis.speechSynthesis && !globalThis.speechSynthesis.getVoices().length) {
+            await new Promise(resolve => {
+                let done = false;
+                const finish = () => { if (done) return; done = true; clearInterval(poll); clearTimeout(timeout); globalThis.speechSynthesis.removeEventListener('voiceschanged', finish); resolve(); };
+                globalThis.speechSynthesis.addEventListener('voiceschanged', finish, { once: true });
+                const poll = setInterval(() => { if (globalThis.speechSynthesis.getVoices().length) finish(); }, 150);
+                const timeout = setTimeout(finish, 800);
+            });
+        }
+        const ownCount = globalThis.speechSynthesis?.getVoices().length || 0;
+        const apiPlayable = this.serverList.length > 0 && (this.customSpeech || hasDirectVoice() || canUseServerSpeech());
+        if (wantedEngine === 'browser' && !ownCount && apiPlayable) {
+            this.browserFallback = true;
+            this.source.value = 'api';
+        } else {
+            this.browserFallback = false;
+            this.source.value = wantedEngine === 'api' && this.serverList.length ? 'api' : 'browser';
+        }
         this.voicesLoaded = true;
         return this.populateVoices();
     }
@@ -248,6 +279,12 @@ export class Aloud {
         const list = isApi
             ? this.serverList.map(({ name, locale: loc }) => ({ value: name, locale: loc, name: voiceName(name), many: /Multilingual/u.test(name) }))
             : own.map(({ name, lang }) => ({ value: name, locale: lang, name, many: false }));
+        if (!isApi && !list.length && globalThis.speechSynthesis) {
+            this.voice.replaceChildren(h('option', { value: DEFAULT_BROWSER_VOICE, selected: true }, t('tts.browserDefaultVoice')));
+            this.updateSpeedLimits();
+            this.updateSpeechHint();
+            return DEFAULT_BROWSER_VOICE;
+        }
         const home = new Intl.Locale(this.language).maximize().region, near = voice => voice.locale.endsWith(home) ? 0 : 1;
         list.sort((a, b) => near(a) - near(b));
         const speaks = voice => voice.locale.toLowerCase().split(/[-_]/u)[0] === this.language;
@@ -278,7 +315,9 @@ export class Aloud {
         this.at = from; this.range = null; this.near = true; this.restartOnResume = false;
         this.show('loading');
         try {
-            const voice = this.voicesLoaded && this.voice.value ? this.voice.value : await this.loadVoices(from.index);
+            const browserReady = Boolean(globalThis.speechSynthesis?.getVoices().length);
+            const reuseVoice = this.voicesLoaded && this.voice.value && !(this.voice.value === DEFAULT_BROWSER_VOICE && browserReady) && !(this.browserFallback && browserReady);
+            const voice = reuseVoice ? this.voice.value : await this.loadVoices(from.index);
             if (signal.aborted) return;
             if (!voice) throw new Error(t('tts.noVoices'));
             const usesApi = this.source.value === 'api' && this.serverList.length > 0;
@@ -287,7 +326,7 @@ export class Aloud {
                 this.setPanelOpen?.(true);
                 throw Object.assign(new Error(t('tts.needExtensionOrEdge')), { fatal: true });
             }
-            const engine = this.engine = usesApi ? this.speech.create(voice, signal) : new BrowserVoice(voice, signal);
+            const engine = this.engine = usesApi ? this.speech.create(voice, signal) : new BrowserVoice(voice, signal, this.language);
             const track = raw => {
                 const state = { done: false, failed: false, sound: raw };
                 const promise = Promise.resolve(raw).then(value => { state.done = true; return value; }, error => { state.done = true; state.failed = true; throw error; });
