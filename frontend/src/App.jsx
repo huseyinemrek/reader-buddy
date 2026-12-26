@@ -17,6 +17,7 @@ import { NotesPage } from './pages/NotesPage.jsx';
 import { ReaderPage } from './pages/ReaderPage.jsx';
 import { WikiPage } from './pages/WikiPage.jsx';
 import { MapPage } from './pages/MapPage.jsx';
+import { TermsPage } from './pages/TermsPage.jsx';
 
 export function App() {
     useLocale();
@@ -95,6 +96,7 @@ export function App() {
         }
     }, [route.path]);
 
+    if (route.page === 'terms') return <TermsPage />;
     if (!session) {
         if (!signedOutState) return null;
         return <SignInOverlay firebase={signedOutState.firebase} errorMessage={signedOutState.errorMessage} />;

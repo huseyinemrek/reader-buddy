@@ -7,6 +7,7 @@ The server needs Node.js 22.13 or newer in `/opt/reader/node`, a user `reader`, 
 | `HOST`, `PORT` | Where it listens |
 | `DATA_DIR` | Folder of the books and databases, outside `/opt/reader`, owned by `reader` |
 | `FIREBASE_*`, `ADMIN_UIDS`, `ADMIN_EMAILS` | Sign-in and who may open `/admin` |
+| `CONTACT_EMAIL` | Shown on `/terms` and in the guide, for feedback and complaints |
 | `OCR_PYTHON` | Python with `document/scan/requirements.txt`, to read scanned books on the server itself |
 | `WORKER_SECRET` | At least 32 random characters: lets a home computer read books for the server |
 

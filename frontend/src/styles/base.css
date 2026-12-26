@@ -143,3 +143,16 @@ dialog.side .sheet { height: 100%; overflow-y: auto; overscroll-behavior: contai
 body:has(.reader) #toast { background: var(--ink); color: var(--paper); border-color: var(--rule); }
 body:has(.reader) #toast button { background: transparent; color: inherit; padding: 0; text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+
+/* Terms and privacy (/terms). */
+.terms { max-width: 70ch; margin-inline: auto; padding: 24px 20px 64px; line-height: 1.6; }
+.terms nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 28px; }
+.terms a { color: var(--accent); }
+.terms h1 { margin: 0; line-height: 1.2; }
+.terms h2 { margin: 1.8em 0 .5em; font-size: 1.25rem; }
+.terms :is(ul, ol) { padding-inline-start: 1.3em; }
+.terms li { margin-block: .45em; }
+.terms-updated { color: var(--soft); }
+.guide-dialog .contact { margin-top: 14px; color: var(--soft); font-size: .875rem; line-height: 1.5; }
+.guide-dialog .contact p { margin: 4px 0 0; }
+.contact a { color: var(--accent); }

@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import { drawPage } from '../pdf.mjs';
 
 export const DOTS = 200 / 72;   // a page is looked at in 200 dots an inch
-const HOME = path.join(import.meta.dirname, '../../../local/.venv-ocr');   // shortcut: the Python of the old engine; a folder of its own when that one goes
+const HOME = path.join(import.meta.dirname, '../../.venv');
 const PYTHON = process.env.OCR_PYTHON || path.join(HOME, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 
 /** Whether the Python the pages are read with is on this computer. */

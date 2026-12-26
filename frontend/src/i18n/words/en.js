@@ -1432,6 +1432,58 @@ const en = {
         fileReadFailed: 'Could not read the PDF file.',
         fileTabOnly: 'Only the file shown in the asking tab can be read.',
         filePermission: 'Could not read the PDF file: enable "Allow access to file URLs" for the extension on the extensions page.'
+    },
+    terms: {
+        title: 'Terms and privacy',
+        agreeBefore: 'By continuing you accept the',
+        agreeLink: 'terms and privacy notice',
+        agreeAfter: '.',
+        contact: 'Contact and contributing',
+        feedback: 'For feedback, ideas, bugs or complaints:',
+        source: 'Ink Reader is open source. To contribute to the code, open a pull request on GitHub:',
+        updated: 'Last updated: 26 December 2026',
+        body: `Ink Reader is a free, personal project for reading your own books. There are no ads and no payments. By using the site you accept what follows.
+
+## Books and copyright
+
+- Upload only files you have the right to upload and use. You are responsible for every file you upload.
+- What you upload is seen only in your own account. The site does not share or sell it.
+- If you think your rights are infringed, write to the address at the end of this page. Name the work and show that the rights are yours. After a justified notice the file is removed, and an account that keeps doing this may be closed.
+
+## Artificial intelligence
+
+- Chat, wiki, map and characters work through the AI account you connect. The parts of the book they need, for the wiki and the map its whole text, your notes and your questions are sent to that account's company (such as OpenAI or Google). That company's terms apply there.
+- **Connecting a subscription is at your own risk.** Some companies forbid using a subscription in other applications. Google in particular may close an account for it. Do not connect an account you cannot afford to lose.
+- AI can be wrong. Do not make it your only source for an important decision.
+
+## Reading aloud
+
+- The Edge voices come from Microsoft's servers. The sentences being read are sent to Microsoft. This is not an official Microsoft service and may stop working at any time.
+- If you choose your browser's own voices, the browser decides where the text goes.
+
+## What is kept
+
+- **Your account:** your e-mail address, account number, and the times of your first and last visit. Google Firebase handles signing in; we never see your password.
+- **Your library:** your books, their covers, notes, bookmarks, reading places, wikis, map, chats, and the records of AI calls.
+- **Your AI sign-ins:** the sign-in key of an account you connect stays on the server until you disconnect it. It is kept unencrypted, in a folder only the application can read.
+- **In your browser:** your reading settings and a cookie that keeps you signed in. There are no advertising or tracking cookies.
+
+This is kept to run the site and is sold to nobody. The server is in Oracle's data centre in France. Fonts are loaded from Google, which then sees your IP address. The administrator of the server can technically reach the files. If the law requires it, data may be given to the authorities.
+
+## Getting and deleting your data
+
+- You can delete a book, a note or a chat yourself. Disconnecting an AI account also deletes its sign-in key.
+- You can download your notes and wikis as a ZIP file with the button on the library map.
+- To have your whole account deleted, your data corrected, or to learn what is kept, write from your account’s e-mail to the address at the end of this page.
+- Deleted data may stay in the server's backups for a while.
+
+## Limits
+
+- Every account has limits on space and use. An account that tries to break the site, reach other people's data, or use the site for something illegal is closed.
+- If you are under 18, use the site with a parent's permission.
+- The site is offered as it is. It is not promised to run without interruption or never to lose data, and it may close one day. **Keep your own copy of your books.**
+- As far as the law allows, no liability is accepted for damage arising from the use of the site. The rights the law gives you are not affected.
+- This text may change. The current one is always on this page. The law of the Republic of Türkiye applies.`
     }
 };
 

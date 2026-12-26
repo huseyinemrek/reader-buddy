@@ -330,7 +330,7 @@ test('auth mode sets CSP and COOP headers required for Firebase Google Sign-In p
             certs: CERTS
         }
     });
-    for (const pathname of ['/', '/admin', '/api/runtime-config']) {
+    for (const pathname of ['/', '/terms', '/admin', '/api/runtime-config']) {
         const res = await fetch(`${enabled.site}${pathname}`);
         assert.equal(res.status, 200, pathname);
         const csp = res.headers.get('content-security-policy') || '';

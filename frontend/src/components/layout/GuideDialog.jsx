@@ -1,5 +1,6 @@
 // Quick-start guide dialog opened from the shared top navigation bar.
 import { t } from '../../i18n/index.js';
+import { Contact } from './Contact.jsx';
 import { Icon } from './Icon.jsx';
 import { ModalDialog } from './ModalDialog.jsx';
 
@@ -28,6 +29,7 @@ export function GuideDialog({ onClose }) {
                     </section>
                 ))}
             </div>
+            <Contact />
         </ModalDialog>
     );
 }

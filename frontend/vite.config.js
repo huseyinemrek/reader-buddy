@@ -1,3 +1,4 @@
+// How the site is built into frontend/dist.
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';

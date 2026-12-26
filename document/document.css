@@ -1,3 +1,4 @@
+/* What a page read from a PDF looks like, in the reader and in the EPUB made of it. A publisher's EPUB has its own look instead. */
 .document { overflow-wrap: break-word; hyphens: auto; } .document :is(pre, code) { hyphens: manual; }
 .document .leaf + .leaf { break-before: page; margin-top: 3em; }
 .document p { margin: 0; margin-block-start: var(--paragraph, 0); }

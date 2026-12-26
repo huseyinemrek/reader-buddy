@@ -1367,6 +1367,58 @@ const tr = {
         fileReadFailed: 'PDF dosyası okunamadı.',
         fileTabOnly: 'Yalnız sekmenin gösterdiği dosya okunur.',
         filePermission: 'PDF dosyası okunamadı: uzantılar sayfasında eklentinin "Dosya URL’lerine erişime izin ver" ayarı açık olmalı.'
+    },
+    terms: {
+        title: 'Kullanım koşulları ve gizlilik',
+        agreeBefore: 'Devam ederek',
+        agreeLink: 'kullanım koşullarını ve gizlilik metnini',
+        agreeAfter: ' kabul etmiş olursun.',
+        contact: 'İletişim ve katkı',
+        feedback: 'Görüş, öneri, hata bildirimi ya da şikâyet için:',
+        source: 'Ink Reader açık kaynaklıdır. Koda katkı yapmak istersen GitHub’da pull request açabilirsin:',
+        updated: 'Son güncelleme: 26 Aralık 2026',
+        body: `Ink Reader, kendi kitaplarını okuman için yapılmış, ücretsiz ve kişisel bir projedir. Reklam yok, ödeme yok. Siteyi kullanarak aşağıdakileri kabul etmiş olursun.
+
+## Kitaplar ve telif hakkı
+
+- Yalnız yükleme ve kullanma hakkın olan dosyaları yükle. Yüklediğin her dosyadan sen sorumlusun.
+- Yüklediklerin yalnız senin hesabında görünür. Site onları paylaşmaz ve satmaz.
+- Hakkının çiğnendiğini düşünüyorsan sayfanın sonundaki adrese yaz. Eserin adını ve hakkın sende olduğunu gösteren bilgiyi ekle. Haklı bildirimde dosya kaldırılır, bunu tekrarlayan hesap kapatılabilir.
+
+## Yapay zekâ
+
+- Sohbet, wiki, harita ve karakterler senin bağladığın yapay zekâ hesabıyla çalışır. Kitabın ilgili bölümleri, hatta wiki ve haritada bütün metni, notların ve soruların o hesabın şirketine (örneğin OpenAI ya da Google) gönderilir. Orada o şirketin koşulları geçerlidir.
+- **Abonelik hesabını bağlamanın riski sana aittir.** Bazı şirketler, aboneliğin başka uygulamalarda kullanılmasını yasaklar. Özellikle Google bu yüzden hesap kapatabilir. Kaybetmek istemediğin bir hesabı bağlama.
+- Yapay zekâ yanılabilir. Yazdıklarını önemli bir karar için tek kaynak yapma.
+
+## Sesli okuma
+
+- Edge sesleri Microsoft'un sunucularından gelir. Okunan cümleler Microsoft'a gönderilir. Bu yol Microsoft'un resmî bir hizmeti değildir ve her an çalışmaz olabilir.
+- Tarayıcının kendi seslerini seçersen metnin nereye gittiğini tarayıcın belirler.
+
+## Neler saklanır
+
+- **Hesabın:** e-posta adresin, hesap numaran, ilk ve son giriş zamanın. Girişi Google Firebase yapar, şifreni biz görmeyiz.
+- **Kütüphanen:** kitapların, kapakları, notların, ayraçların, kaldığın yer, wikilerin, haritan, sohbetlerin ve yapay zekâ çağrılarının kayıtları.
+- **Yapay zekâ girişlerin:** bağladığın hesabın giriş anahtarı, sen bağlantıyı kesene kadar sunucuda durur. Şifrelenmeden, yalnız uygulamanın okuyabildiği bir klasörde saklanır.
+- **Tarayıcında:** okuma ayarların ve girişini sürdüren bir çerez. Reklam ya da izleme çerezi yoktur.
+
+Bunlar siteyi çalıştırmak için saklanır, kimseye satılmaz. Sunucu Oracle'ın Fransa'daki merkezindedir, yani verilerin Türkiye dışında durur. Yazı tipleri Google'dan yüklenir, bu sırada Google IP adresini görür. Sunucunun yöneticisi teknik olarak dosyalara erişebilir. Yasal bir zorunluluk olursa veriler yetkili makamlara verilebilir.
+
+## Verilerini alma ve silme
+
+- Bir kitabı, notu ya da sohbeti kendin silebilirsin. Yapay zekâ hesabının bağlantısını kesince giriş anahtarı da silinir.
+- Notlarını ve wikilerini kütüphane haritasındaki indirme düğmesiyle ZIP olarak alabilirsin.
+- Hesabının tamamen silinmesini, verilerinin düzeltilmesini ya da neyin saklandığını öğrenmek istersen, hesabının e-postasından sayfanın sonundaki adrese yaz.
+- Silinen veriler sunucudaki yedeklerde bir süre daha kalabilir.
+
+## Sınırlar
+
+- Her hesabın yer ve kullanım sınırı vardır. Siteyi bozmaya, başkasının verisine ulaşmaya ya da yasa dışı bir iş için kullanmaya çalışan hesap kapatılır.
+- 18 yaşından küçüksen ebeveyninin izniyle kullan.
+- Site olduğu gibi sunulur. Kesintisiz çalışacağına ya da verilerin hiç kaybolmayacağına söz verilmez, site bir gün kapanabilir. **Kitaplarının bir kopyasını kendinde tut.**
+- Yasanın izin verdiği ölçüde, sitenin kullanımından doğan zararlardan sorumluluk kabul edilmez. Yasanın sana tanıdığı haklar saklıdır.
+- Bu metin değişebilir. Güncel hâli her zaman bu sayfadadır. Türkiye Cumhuriyeti hukuku geçerlidir.`
     }
 };
 

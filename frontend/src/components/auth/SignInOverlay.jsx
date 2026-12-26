@@ -162,6 +162,7 @@ export function SignInOverlay({ firebase, errorMessage = '' }) {
                     onSignUp={(address, pass) => firebase.sdk.createUserWithEmailAndPassword(firebase.auth, address, pass)}
                     onGoogleSignIn={() => signInWithGoogle(firebase)}
                 />
+                <p className="auth-terms">{t('terms.agreeBefore')} <a href="/terms">{t('terms.agreeLink')}</a>{t('terms.agreeAfter')}</p>
             </div>
         </div>
     );

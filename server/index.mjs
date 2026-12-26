@@ -1,3 +1,4 @@
+// Starts the server with the settings of the environment.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from './app.mjs';

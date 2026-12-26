@@ -35,7 +35,7 @@ Then open <http://127.0.0.1:3500>. Without sign-in configured, the server only a
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r document/scan/requirements.txt
-OCR_PYTHON=.venv/bin/python npm start
+npm start
 ```
 
 The models are downloaded on first use.
@@ -46,7 +46,8 @@ The models are downloaded on first use.
 | --- | --- |
 | `HOST`, `PORT` | Address of the server (`127.0.0.1`, `3500`) |
 | `DATA_DIR` | Where books and databases are kept |
-| `OCR_PYTHON` | Python that has the packages for scanned pages |
+| `OCR_PYTHON` | Python that has the packages for scanned pages, if not the one in `.venv` |
+| `CONTACT_EMAIL` | Shown to visitors for feedback and complaints |
 | `PUBLIC_ORIGIN` | Public address of the site |
 | `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID` | Sign-in with Firebase; every user then has their own library |
 | `ADMIN_UIDS`, `ADMIN_EMAILS` | Who may open `/admin` |
@@ -68,7 +69,7 @@ The models are downloaded on first use.
 | `extension/` | Browser extension |
 | `test/` | Tests for the Node.js test runner |
 
-Each reader has their own folder and SQLite database.
+Each reader has their own folder and SQLite database. What every file does, and all addresses, tables and settings, is in [CODE.md](CODE.md). Pull requests are welcome.
 
 ## Tests
 

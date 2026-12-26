@@ -123,6 +123,10 @@ export function TopBar({ current = '/', onAdd }) {
                                     <Icon name="shield" />
                                     {t('nav.admin')}
                                 </a>
+                                <a href="/terms">
+                                    <Icon name="note" />
+                                    {t('terms.title')}
+                                </a>
                                 {onSignOut && (
                                     <button type="button" className="library-account-signout" onClick={onSignOut}>
                                         <Icon name="logout" />

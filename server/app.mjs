@@ -101,7 +101,7 @@ export function createApp({
 
     // Public endpoints (no authentication required).
     expressApp.route('/api/runtime-config')
-        .get(handle(() => ({ noStore: true, json: { authEnabled: auth.enabled, publicOrigin: auth.publicOrigin } })))
+        .get(handle(() => ({ noStore: true, json: { authEnabled: auth.enabled, publicOrigin: auth.publicOrigin, contact: env.CONTACT_EMAIL || undefined } })))
         .all(methodNotAllowed);
     expressApp.route('/api/firebase-config')
         .get(handle(() => ({ noStore: true, json: auth.clientConfig() })))
