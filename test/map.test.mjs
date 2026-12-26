@@ -334,3 +334,72 @@ test('stopping a queued map job while read runs marks map state paused', async t
     }
     assert.equal((await call('GET', '/map')).json.state.status, 'paused');
 });
+
+test('selective scopes read and map only chosen books, expose series, support full re-classification, and report live read progress', async t => {
+    const { accounts, model } = await fauxAccounts(t);
+    const { call } = await startServer(t, { accounts });
+    const writer = { provider: model.provider.id, model: 'm' };
+
+    const b1 = (await call('POST', '/books?name=rz1.epub', makeEpub({ title: 'Re:ZERO Vol. 1', chapters: 1, paragraphs: 3 }))).json;
+    const b2 = (await call('POST', '/books?name=rz2.epub', makeEpub({ title: 'Re:ZERO Vol. 2', chapters: 1, paragraphs: 3 }))).json;
+    const b3 = (await call('POST', '/books?name=test.epub', makeEpub({ title: 'Test Unselected PDF', chapters: 1, paragraphs: 3 }))).json;
+    await call('PATCH', '/series', { series: 'Re:ZERO', ids: [b1.id, b2.id] });
+
+    // /api/map exposes series metadata for grouping in MapSettings
+    const initial = (await call('GET', '/map')).json;
+    assert.equal(initial.books.find(b => b.id === b1.id).series, 'Re:ZERO');
+    assert.equal(initial.books.find(b => b.id === b3.id).series, null);
+
+    // Step 1: classify all books, then re-classify all books with `all: true`
+    const say = text => () => fauxAssistantMessage(text);
+    model.setResponses([
+        say('@kind B0 | nonfiction\n@kind B1 | nonfiction\n@kind B2 | nonfiction\n@end'),
+        say('@kind B0 | fiction\n@kind B1 | fiction\n@kind B2 | fiction\n@end')
+    ]);
+    const c1 = await call('POST', '/map/classify', { ...writer, web: false });
+    assert.equal(c1.status, 200);
+    assert.equal(c1.json.kinds.find(k => k.id === b3.id).kind, 'nonfiction');
+    const c2 = await call('POST', '/map/classify', { ...writer, web: false, all: true });
+    assert.equal(c2.status, 200);
+    assert.equal(c2.json.kinds.find(k => k.id === b3.id).kind, 'fiction');
+
+    // Empty selection is refused
+    assert.equal((await call('POST', '/map', { ...writer, language: 'English', scopes: [] })).status, 400);
+
+    // Step 2a: map ONLY b1 (unselected b2 and b3 must NOT be read or mapped)
+    const read1 = '@kind fiction\n@map\n@note Return | concept\nTime resets on death. [2]\n@wiki\n@topic World\n@entry Return by Death\nSubaru resets. [2]\n@end';
+    const synth1 = '@group Isekai | B0\n@map Re:ZERO | B0\n@end';
+    model.setResponses([say(read1), say(synth1)]);
+    const s1 = await call('POST', '/map', { ...writer, language: 'English', scopes: [{ id: b1.id, kind: 'fiction' }] });
+    assert.equal(s1.status, 202);
+    assert.equal(s1.json.queuedReads, 1);
+    for (;;) {
+        const { json } = await call('GET', '/wiki-work');
+        if (json.every(j => !['waiting', 'working'].includes(j.state))) break;
+        await new Promise(r => setTimeout(r, 20));
+    }
+    const after1 = (await call('GET', '/map')).json;
+    assert.deepEqual(after1.graph.documents.map(d => d.id), [b1.id]);
+
+    // Step 2b: add b2 while keeping b1 (still skipping b3) — only b2 is read, and live progress shows 1/2 already completed while reading b2!
+    const read2 = '@kind fiction\n@map\n@note Mansion | place\nRoswaal estate. [2]\n@wiki\n@topic Places\n@entry Roswaal Mansion\nA grand manor. [2]\n@end';
+    const synth2 = '@group Isekai | B0; B1\n@map Re:ZERO | B0; B1\n@link B0N0 | B1N0 | continues\nLoops repeat at the mansion.\n@end';
+    let releaseRead2;
+    const holdRead2 = new Promise(resolve => { releaseRead2 = resolve; });
+    model.setResponses([async () => { await holdRead2; return fauxAssistantMessage(read2); }, say(synth2)]);
+    const s2 = await call('POST', '/map', { ...writer, language: 'English', scopes: [{ id: b1.id, kind: 'fiction' }, { id: b2.id, kind: 'fiction' }] });
+    assert.equal(s2.status, 202);
+    assert.equal(s2.json.queuedReads, 1, 'already-mapped book b1 must not be re-read');
+    const mid = (await call('GET', '/map')).json;
+    assert.equal(mid.state.progress.completed, 1, 'already-read book must count toward completed while reading next book');
+    assert.equal(mid.state.progress.total, 2);
+    assert.match(mid.state.progress.stage, /Re:ZERO Vol\. 2/u);
+    releaseRead2();
+    for (;;) {
+        const { json } = await call('GET', '/wiki-work');
+        if (json.every(j => !['waiting', 'working'].includes(j.state))) break;
+        await new Promise(r => setTimeout(r, 20));
+    }
+    const after2 = (await call('GET', '/map')).json;
+    assert.deepEqual(after2.graph.documents.map(d => d.id).sort(), [b1.id, b2.id].sort());
+});

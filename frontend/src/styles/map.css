@@ -56,9 +56,33 @@
 .atlas-settings-details summary { cursor: pointer; color: var(--atlas-violet); font-size: 13.5px; font-weight: 500; width: fit-content; }
 .atlas-settings-details p { margin-top: 8px; font-size: 13px; color: var(--atlas-muted); line-height: 1.5; }
 .atlas-web-option { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 34px; font-size: 13px; color: var(--atlas-muted); cursor: pointer; margin-top: 8px; }
-.atlas-books-list { max-height: 320px; overflow: auto; scrollbar-width: thin; margin-top: 8px; }
-.atlas-scope { display: grid; grid-template-columns: minmax(0, 1fr) 136px minmax(0, 210px); gap: 8px 12px; align-items: center; padding: 7px 6px; font-size: 13.5px; border-bottom: 1px solid var(--atlas-hairline); }
-.atlas-scope > span { overflow-wrap: anywhere; }
+.atlas-books-list { max-height: 360px; overflow: auto; scrollbar-width: thin; margin-top: 8px; border: 1px solid var(--atlas-hairline); border-radius: 8px; }
+.atlas-step-box { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--atlas-hairline); border-radius: 9px; background: rgba(255, 255, 255, 0.02); display: grid; gap: 8px; }
+.atlas-step-title { font-size: 13px; font-weight: 600; color: var(--atlas-text); }
+.atlas-select-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.atlas-select-summary { font-size: 12.5px; color: var(--atlas-muted); }
+.atlas-delta { font-style: normal; font-weight: 600; margin-left: 4px; }
+.atlas-delta.is-add { color: var(--atlas-sage, #8ac1b3); }
+.atlas-delta.is-remove { color: var(--atlas-danger, #e07a7a); }
+.atlas-select-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.atlas-select-tools button { font-size: 12px; padding: 4px 9px; }
+.atlas-series-group { border-bottom: 1px solid var(--atlas-hairline); }
+.atlas-series-row { display: grid; grid-template-columns: minmax(0, 1fr) 136px; gap: 8px 12px; align-items: center; padding: 7px 10px; background: rgba(138, 193, 179, 0.04); }
+.atlas-series-row.is-selected { background: rgba(138, 193, 179, 0.09); }
+.atlas-series-lead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.atlas-series-toggle { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 2px 4px !important; color: var(--atlas-text); font: inherit; font-size: 13.5px; font-weight: 500; text-align: left; cursor: pointer; }
+.atlas-series-toggle:hover { color: var(--atlas-sage, #8ac1b3); }
+.atlas-series-caret { color: var(--atlas-muted); font-size: 11px; flex-shrink: 0; }
+.atlas-series-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atlas-series-count { font-size: 12px; color: var(--atlas-muted); flex-shrink: 0; }
+.atlas-series-row select { font-size: 13px; padding: 6px 8px; }
+.atlas-series-children { border-top: 1px solid var(--atlas-hairline); }
+.atlas-standalone-heading { padding: 7px 10px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--atlas-muted); border-bottom: 1px solid var(--atlas-hairline); }
+.atlas-scope { display: grid; grid-template-columns: minmax(0, 1fr) 136px minmax(0, 210px); gap: 8px 12px; align-items: center; padding: 7px 10px; font-size: 13.5px; border-bottom: 1px solid var(--atlas-hairline); }
+.atlas-scope.is-indented { padding-left: 28px; background: rgba(0, 0, 0, 0.08); }
+.atlas-scope-pick { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
+.atlas-scope-title { overflow-wrap: anywhere; }
+.atlas-in-map-badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid rgba(138, 193, 179, 0.45); color: var(--atlas-sage, #8ac1b3); white-space: nowrap; flex-shrink: 0; }
 .atlas-scope:hover { background: rgba(138, 193, 179, 0.06); }
 .atlas-scope :is(select, input[type="text"]) { font-size: 13px; padding: 6px 8px; }
 .atlas-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -268,7 +292,7 @@
 
 @media (max-width: 740px) {
     .atlas-scope { grid-template-columns: minmax(0, 1fr) 110px; }
-    .atlas-scope > span, .atlas-scope input[type="text"] { grid-column: 1 / -1; }
+    .atlas-scope-pick, .atlas-scope input[type="text"] { grid-column: 1 / -1; }
     .atlas-vault { margin-left: 0; }
 }
 @media (max-width: 680px) {

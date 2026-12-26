@@ -130,8 +130,8 @@ export async function classifyBatch(books, { texts, run, searchWeb, web = true, 
     return items.map(it => kinds.get(it.id) || 'unknown');
 }
 
-/** Classifies missing (and optionally retried unknown) books and saves digests into `map_kinds`. */
-export async function classifyLibrary({ store, map, texts, fileOf = b => b.file, run, searchWeb, web = true, retry = [], signal }) {
+/** Classifies missing (and optionally retried unknown, or all when `all` is true) books and saves digests into `map_kinds`. */
+export async function classifyLibrary({ store, map, texts, fileOf = b => b.file, run, searchWeb, web = true, retry = [], all = false, signal }) {
     const retrySet = new Set(retry);
     const books = store.books();
     const fileMeta = async book => {
@@ -145,7 +145,7 @@ export async function classifyLibrary({ store, map, texts, fileOf = b => b.file,
     for (const book of books) {
         const digest = kindDigestOf(book, await fileMeta(book));
         const cached = map.getKind(book.id, digest);
-        if (cached && (cached !== 'unknown' || !retrySet.has(book.id))) {
+        if (!all && cached && (cached !== 'unknown' || !retrySet.has(book.id))) {
             known.push({ id: book.id, kind: cached });
         } else {
             missing.push({ book, digest });

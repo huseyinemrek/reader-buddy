@@ -209,7 +209,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `src/components/wiki/map/DetailCard.jsx` Detail card for a selected book, concept note, wiki entry, or theme in the Library Map.
 - `src/components/wiki/map/EditionBoard.jsx` Parallel side-by-side comparison board for two editions/translations of the same work.
 - `src/components/wiki/map/MapDrawers.jsx` Utility drawers (saved versions, audit, vault search/export), full topic index, and sandboxed experimental visual panel.
-- `src/components/wiki/map/MapSettings.jsx` Collapsible production drawer for the Library Map: account/model picker (with live switch), language, context mode, book kinds & courses, classification, start/rebuild/stop/delete actions.
+- `src/components/wiki/map/MapSettings.jsx` Collapsible production drawer for the Library Map: account/model picker (with live switch), language, context mode, 1-click full library classification, series/book checklist selection, and start/rebuild/stop/delete actions.
 - `src/components/wiki/map/MapShelf.jsx` The shelf of the wiki beside the library map: the same list, each of its books leading to its wiki.
 - `src/components/wiki/map/MapStage.jsx` Main interactive stage of the Library Map: toolbar, canvas network/flow, metro swimlanes, edition comparison, tie card, HUD, and legend.
 - `src/components/wiki/map/MetroBoard.jsx` Story-arc / theme swimlanes board: books in reading order as columns, continuous arcs as rows.

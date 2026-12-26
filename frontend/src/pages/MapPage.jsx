@@ -90,7 +90,8 @@ export function MapPage() {
     const hasFiction = (activeGraph?.documents || []).some(({ kind }) => kind !== 'nonfiction');
     const running = data.state?.status === 'running';
     const progress = data.state?.progress;
-    const pct = progress?.total ? Math.min(100, Math.round(((progress.completed || 0) / progress.total) * 100)) : 0;
+    const partial = progress?.bookTotal ? Math.min(0.99, (progress.bookDone || 0) / progress.bookTotal) : 0;
+    const pct = progress?.total ? Math.min(100, Math.round((((progress.completed || 0) + partial) / progress.total) * 100)) : 0;
     const linked = accounts.filter(a => a.linked && a.models?.length);
     const quotaAlts = data.state?.status === 'failed' && data.state?.limited ? linked.filter(a => a.id !== data.state.provider) : [];
 
@@ -148,7 +149,7 @@ export function MapPage() {
                         {quotaAlts.length > 0 && (
                             <div className="atlas-quota-alts">
                                 {quotaAlts.map(alt => (
-                                    <button key={alt.id} type="button" onClick={() => startMap({ provider: alt.id, model: alt.models[0].id, level: alt.models[0].levels?.[0] || '', language: data.state.language, contextMode: data.state.contextMode })}>
+                                    <button key={alt.id} type="button" onClick={() => startMap({ provider: alt.id, model: alt.models[0].id, level: alt.models[0].levels?.[0] || '', language: data.state.language, contextMode: data.state.contextMode, ...(Array.isArray(data.state.scopes) ? { scopes: data.state.scopes } : {}) })}>
                                         {alt.name}
                                     </button>
                                 ))}

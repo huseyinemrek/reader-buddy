@@ -30,21 +30,23 @@ function wikiSigOf(wiki, articles, notes) {
     return sha(JSON.stringify([wiki.id, wiki.kind, wiki.read_to ?? null, articles.length, notes.length, articles.map(a => a.title), notes.map(n => [n.title, n.text.length])]));
 }
 
-/** Validates user-supplied scopes against the library books. Returns normalized target records. */
+/** Validates user-supplied scopes against the library books (supports any non-empty subset). Returns normalized target records. */
 export function planTargets(store, scopes) {
     const library = store.books();
     if (!library.length) throw Object.assign(new Error('noBooksYet'), { status: 400, key: 'server.noBooksYet' });
+    const libById = new Map(library.map(b => [b.id, b]));
     const byId = new Map();
     if (scopes !== undefined) {
-        if (!Array.isArray(scopes) || scopes.length !== library.length) throw Object.assign(new Error('libraryChanged'), { status: 409, key: 'server.libraryChanged' });
+        if (!Array.isArray(scopes) || !scopes.length) throw Object.assign(new Error('oneBook'), { status: 400, key: 'server.oneBook' });
         for (const s of scopes) {
             if (!['fiction', 'nonfiction', 'unknown'].includes(s?.kind) || byId.has(s.id)) throw Object.assign(new Error('badType'), { status: 400, key: 'server.badType' });
+            if (!libById.has(s.id)) throw Object.assign(new Error('libraryChanged'), { status: 409, key: 'server.libraryChanged' });
             byId.set(s.id, s);
         }
     }
-    return library.map(book => {
+    const chosen = scopes !== undefined ? library.filter(book => byId.has(book.id)) : library;
+    return chosen.map(book => {
         const scope = byId.get(book.id);
-        if (scopes && !scope) throw Object.assign(new Error('checkBooks'), { status: 400, key: 'server.checkBooks' });
         const kind = scope?.kind || null;
         const course = kind === 'nonfiction' && typeof scope?.course === 'string' ? scope.course.replace(/\s+/gu, ' ').trim().slice(0, 80) : '';
         return { book, id: book.id, title: book.title, format: book.format, pdf: book.format === 'pdf', ...(kind ? { kind } : {}), ...(course ? { course } : {}) };
@@ -132,8 +134,8 @@ export async function buildLibraryMap({ store, map, wikis, texts, fileOf = b => 
         const hit = anchor && !fullRebuild && !meta.file && map.getCache(anchor, key);
         if (hit?.data?.text) return hit.data.text;
         calls += 1;
-        map.saveState({ status: 'running', calls, provider: opts().provider, model: opts().model, progress: { stage: { key: meta.label?.startsWith('series') ? 'server.stageSeries' : meta.label?.startsWith('edition') ? 'server.stageEditions' : 'server.stageAcross' }, completed: 0, total: documents.length } });
-        told?.({ done: 0, total: documents.length, title: meta.label || '' });
+        map.saveState({ status: 'running', calls, provider: opts().provider, model: opts().model, progress: { stage: { key: meta.label?.startsWith('series') ? 'server.stageSeries' : meta.label?.startsWith('edition') ? 'server.stageEditions' : 'server.stageAcross' }, completed: documents.length, total: documents.length } });
+        told?.({ done: documents.length, total: documents.length, title: meta.label || '' });
         const text = await run(req);
         // Save the paid response BEFORE honoring cancellation so it is reused on resume.
         if (anchor && text) map.saveCache(anchor, key, { text }, opts().model || null);
@@ -166,7 +168,7 @@ export async function buildLibraryMap({ store, map, wikis, texts, fileOf = b => 
         return { id, title: found.title, text: found.text, source: found.source, quote: found.quote, pos: { pdf: doc.pdf, section, sectionChar: 0 } };
     };
 
-    map.saveState({ language: lang, contextMode: contextMode === 'auto-compact' ? 'auto-compact' : 'stateless', provider: opts().provider ?? null, model: opts().model ?? null, status: 'running', message: null, limited: false, started: Date.now(), calls: 0, progress: { stage: { key: 'server.stagePreparing' }, completed: 0, total: documents.length } });
+    map.saveState({ language: lang, contextMode: contextMode === 'auto-compact' ? 'auto-compact' : 'stateless', provider: opts().provider ?? null, model: opts().model ?? null, status: 'running', message: null, limited: false, started: Date.now(), calls: 0, progress: { stage: { key: 'server.stageAcross' }, completed: documents.length, total: documents.length } });
 
     try {
         const synth = await synthesizeMap({

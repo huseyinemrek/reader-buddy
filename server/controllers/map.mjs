@@ -40,11 +40,30 @@ export function createMapController() {
         const status = raw.status === 'running' && !running ? 'paused' : raw.status;
         const message = raw.status === 'running' && !running ? say(lang, 'server.mapRestarted') : sayText(raw.message, lang);
         const active = jobs.find(j => j.state === 'working') || jobs[0];
+        let progress = raw.progress ? { ...raw.progress, stage: sayText(raw.progress.stage, lang) } : null;
+        if (running && jobs.some(j => j.kind === 'read')) {
+            const remainingReads = jobs.filter(j => j.kind === 'read').length;
+            const total = raw.progress?.total || library.store.books().length;
+            const completed = Math.max(0, Math.min(total, total - remainingReads));
+            const reading = active?.kind === 'read' ? active : jobs.find(j => j.kind === 'read');
+            const stage = reading
+                ? (reading.total > 0
+                    ? say(lang, 'server.stageReadingParts', { title: reading.title || '', done: reading.done || 0, total: reading.total })
+                    : say(lang, 'server.stageReadingBook', { title: reading.title || '' }))
+                : say(lang, 'server.stagePreparing');
+            progress = {
+                ...(progress || {}),
+                stage,
+                completed,
+                total,
+                ...(reading?.total > 0 ? { bookDone: reading.done || 0, bookTotal: reading.total } : {})
+            };
+        }
         return {
             ...raw,
             status,
             message,
-            progress: raw.progress ? { ...raw.progress, stage: sayText(raw.progress.stage, lang) } : null,
+            progress,
             left: active?.left ?? null,
             activeJobs: jobs.map(j => formatJob(j, lang))
         };
@@ -79,6 +98,7 @@ export function createMapController() {
                 id: book.id,
                 title: book.title,
                 format: book.format,
+                series: book.series ?? null,
                 progress: book.progress || 0,
                 place: pos?.place || null,
                 positionUpdatedAt: pos?.updated || book.read || 0,
@@ -128,7 +148,7 @@ export function createMapController() {
             const map = mapOf(library);
             const kinds = await classifyLibrary({
                 store: library.store, map, texts: library.texts, fileOf: b => library.fileOf(b),
-                web: wanted.web === true, retry: Array.isArray(wanted.retry) ? wanted.retry : [], signal: req.gone,
+                web: wanted.web === true, retry: Array.isArray(wanted.retry) ? wanted.retry : [], all: wanted.all === true, signal: req.gone,
                 run: request => ask({ accounts: library.accounts, ...options, about: { kind: 'kinds' }, cwd: library.texts.folder, signal: req.gone, ...request })
             }).catch(error => {
                 if (error.key) throw new Refusal(error.status || (error instanceof ModelTrouble && error.reason === 'quota' ? 429 : 422), error.key, error.params);
@@ -143,11 +163,15 @@ export function createMapController() {
             const options = await writer(library, wanted);
             const contextMode = wanted.contextMode === 'auto-compact' ? 'auto-compact' : 'stateless';
             const language = normalizeLanguage(written(wanted.language, 40, 'wiki.language') || mapOf(library).state()?.language || 'Türkçe');
+            const map = mapOf(library);
+            const libIds = new Set(library.store.books().map(b => b.id));
+            const savedScopes = Array.isArray(map.state()?.scopes) ? map.state().scopes.filter(s => libIds.has(s?.id)) : null;
+            const effectiveScopes = wanted.scopes !== undefined ? wanted.scopes : (savedScopes?.length ? savedScopes : undefined);
             let targets;
-            try { targets = planTargets(library.store, wanted.scopes); }
+            try { targets = planTargets(library.store, effectiveScopes); }
             catch (error) { if (error.key) throw new Refusal(error.status || 400, error.key); throw error; }
 
-            // Queue readings ONLY for books that do not yet have a completed wiki (avoid duplicate copies).
+            // Queue readings ONLY for selected books that do not yet have a completed wiki (avoid duplicate copies).
             const seenHash = new Set(), readJobs = [];
             for (const target of targets) {
                 const hash = await hashFile(library.fileOf(target.book));
@@ -164,10 +188,9 @@ export function createMapController() {
             }
             const mapJob = library.work.add({
                 kind: 'map', book: null, title: say(languageOf(req), 'wiki.libraryMap'),
-                scopes: wanted.scopes, language, contextMode, fullRebuild: wanted.fullRebuild === true, options
+                scopes: effectiveScopes, language, contextMode, fullRebuild: wanted.fullRebuild === true, options
             });
-            const map = mapOf(library);
-            const state = map.saveState({ language, contextMode, provider: options.provider, model: options.model, status: 'running', message: null, limited: false, started: Date.now(), calls: 0, progress: { stage: { key: 'server.stagePreparing' }, completed: 0, total: targets.length } });
+            const state = map.saveState({ language, contextMode, provider: options.provider, model: options.model, status: 'running', message: null, limited: false, started: Date.now(), calls: 0, scopes: effectiveScopes ?? null, progress: { stage: { key: 'server.stagePreparing' }, completed: Math.max(0, targets.length - readJobs.length), total: targets.length } });
             const lang = languageOf(req);
             return { status: 202, json: { job: mapJob.id, queuedReads: readJobs.length, state: formatState(state, library, lang), jobs: library.work.list().map(j => formatJob(j, lang)) } };
         },

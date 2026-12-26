@@ -1,12 +1,19 @@
 // Collapsible production drawer for the Library Map: account/model picker (with live switch), language, context mode,
-// book kinds & courses, classification, start/rebuild/stop/delete actions.
-import { useEffect, useRef, useState } from 'react';
+// 1-click full library classification, series/book checklist selection, and start/rebuild/stop/delete actions.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../../i18n/index.js';
 import { chat } from '../../../../../reader-core/bridge.js';
+import { groupSeries } from '../../../../../reader-core/order.js';
 import { toast } from '../../../../../reader-core/ui.js';
 import { ConfirmDialog } from '../../layout/ConfirmDialog.jsx';
 
 const LANGUAGES = ['Türkçe', 'English', 'Deutsch', 'Français', 'Español', 'Italiano', 'Português', 'Русский', 'العربية'];
+
+function SeriesCheckbox({ checked, indeterminate, disabled, onChange, label }) {
+    const ref = useRef(null);
+    useEffect(() => { if (ref.current) ref.current.indeterminate = Boolean(indeterminate); }, [indeterminate]);
+    return <input ref={ref} type="checkbox" checked={checked} disabled={disabled} aria-label={label} onChange={onChange} />;
+}
 
 export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart, onClassify, onSwitchModel, onStop, onForget }) {
     const panelRef = useRef(null);
@@ -22,9 +29,16 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
     const [language, setLanguage] = useState(data.state?.language || data.graph?.language || 'Türkçe');
     const [contextMode, setContextMode] = useState(data.state?.contextMode || 'stateless');
     const [scopes, setScopes] = useState({});
+    const [selected, setSelected] = useState(null);
+    const [expandedSeries, setExpandedSeries] = useState({});
     const [webSearch, setWebSearch] = useState(true);
+    const [classifying, setClassifying] = useState(false);
     const [busy, setBusy] = useState(false);
     const [confirm, setConfirm] = useState(null);
+
+    const graphBookIds = useMemo(() => new Set((data.graph?.documents || []).map(d => d.id)), [data.graph]);
+    const savedScopeIds = useMemo(() => new Set((data.state?.scopes || []).map(s => s?.id).filter(Boolean)), [data.state?.scopes]);
+    const groups = useMemo(() => groupSeries(data.books || []), [data.books]);
 
     useEffect(() => {
         if (data.state?.language) setLanguage(data.state.language);
@@ -40,6 +54,7 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
         if (pick) setChoice(pick);
     }, [accounts, data.writer, choice.provider]);
 
+    // Sync kinds from backend (preserving fresh classify results cleanly).
     useEffect(() => {
         const next = {};
         const byId = new Map((data.kinds || []).map(k => [k.id, k]));
@@ -47,12 +62,21 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
             const known = byId.get(book.id);
             next[book.id] = { kind: known?.kind || 'unknown', course: known?.course || '', autoCourse: known?.autoCourse || '' };
         }
-        setScopes(prev => {
-            const merged = { ...next };
-            for (const [id, val] of Object.entries(prev)) if (merged[id]) merged[id] = { ...merged[id], ...val };
-            return merged;
-        });
+        setScopes(next);
     }, [data.books, data.kinds]);
+
+    // Default selection: existing map books (or saved paused selection) if present; otherwise all library books.
+    useEffect(() => {
+        const allIds = (data.books || []).map(b => b.id);
+        if (!allIds.length) return;
+        const valid = new Set(allIds);
+        setSelected(prev => {
+            if (prev !== null) return new Set([...prev].filter(id => valid.has(id)));
+            if (graphBookIds.size) return new Set(allIds.filter(id => graphBookIds.has(id)));
+            if (savedScopeIds.size) return new Set(allIds.filter(id => savedScopeIds.has(id)));
+            return new Set(allIds);
+        });
+    }, [data.books, graphBookIds, savedScopeIds]);
 
     useEffect(() => {
         if (!open) return;
@@ -65,8 +89,13 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
     if (!open) return null;
 
     const currentAcc = linked.find(a => a.id === choice.provider);
-    const missingKinds = (data.books || []).filter(b => !data.kinds?.some(k => k.id === b.id));
-    const unknownKinds = (data.books || []).filter(b => scopes[b.id]?.kind === 'unknown');
+    const books = data.books || [];
+    const selectedSet = selected || new Set();
+    const missingKinds = books.filter(b => !data.kinds?.some(k => k.id === b.id));
+    const unknownKinds = books.filter(b => scopes[b.id]?.kind === 'unknown');
+
+    const addedCount = graphBookIds.size ? [...selectedSet].filter(id => !graphBookIds.has(id)).length : 0;
+    const removedCount = graphBookIds.size ? [...graphBookIds].filter(id => books.some(b => b.id === id) && !selectedSet.has(id)).length : 0;
 
     async function handleModelChange(nextProvider, nextModel, nextLevel) {
         const prev = choice;
@@ -81,25 +110,92 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
         }
     }
 
-    async function handleClassify() {
+    async function handleClassify({ all = false } = {}) {
         if (!choice.provider) { chat.open({ accounts: true }); return; }
+        setClassifying(true);
         setBusy(true);
         try {
-            const retry = missingKinds.length ? [] : unknownKinds.map(b => b.id);
-            await onClassify({ ...choice, web: webSearch, retry });
+            const retry = all ? [] : (missingKinds.length ? [] : unknownKinds.map(b => b.id));
+            await onClassify({ ...choice, web: webSearch, retry, all });
             toast(t('atlas.classifyReview', { action: t(data.graph ? 'wiki.updateMap' : 'wiki.buildMap') }));
-        } finally { setBusy(false); }
+        } finally { setClassifying(false); setBusy(false); }
     }
 
     async function handleStart(fullRebuild = false) {
         if (!choice.provider) { chat.open({ accounts: true }); return; }
-        const needsClassify = !data.graph && missingKinds.some(b => !scopes[b.id] || scopes[b.id].kind === 'unknown');
-        if (needsClassify) { await handleClassify(); return; }
-        const list = (data.books || []).map(b => ({ id: b.id, kind: scopes[b.id]?.kind || 'unknown', ...(scopes[b.id]?.kind === 'nonfiction' && scopes[b.id]?.course ? { course: scopes[b.id].course.slice(0, 80) } : {}) }));
+        const chosenBooks = books.filter(b => selectedSet.has(b.id));
+        if (!chosenBooks.length) return;
+        const list = chosenBooks.map(b => ({
+            id: b.id,
+            kind: scopes[b.id]?.kind || 'unknown',
+            ...(scopes[b.id]?.kind === 'nonfiction' && scopes[b.id]?.course ? { course: scopes[b.id].course.slice(0, 80) } : {})
+        }));
         setBusy(true);
         try { await onStart({ ...choice, language, contextMode, fullRebuild, scopes: list }); }
         finally { setBusy(false); }
     }
+
+    const toggleBook = id => setSelected(prev => {
+        const next = new Set(prev || []);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+    });
+
+    const toggleSeries = seriesBooks => setSelected(prev => {
+        const next = new Set(prev || []);
+        const allOn = seriesBooks.every(b => next.has(b.id));
+        for (const b of seriesBooks) {
+            if (allOn) next.delete(b.id);
+            else next.add(b.id);
+        }
+        return next;
+    });
+
+    const setSeriesKind = (seriesBooks, kind) => setScopes(prev => {
+        const next = { ...prev };
+        for (const b of seriesBooks) next[b.id] = { ...(next[b.id] || { course: '', autoCourse: '' }), kind };
+        return next;
+    });
+
+    const renderBookRow = (book, indented = false) => {
+        const sc = scopes[book.id] || { kind: 'unknown', course: '', autoCourse: '' };
+        const checked = selectedSet.has(book.id);
+        const inMap = graphBookIds.has(book.id);
+        return (
+            <div key={book.id} className={`atlas-scope${indented ? ' is-indented' : ''}${checked ? ' is-selected' : ''}`}>
+                <label className="atlas-scope-pick">
+                    <input type="checkbox" checked={checked} disabled={running} onChange={() => toggleBook(book.id)} />
+                    <span className="atlas-scope-title">{book.title}</span>
+                    {inMap && <span className="atlas-in-map-badge">{t('wiki.inCurrentMap')}</span>}
+                </label>
+                <select
+                    aria-label={t('atlas.kindOf', { title: book.title })}
+                    value={sc.kind}
+                    disabled={running}
+                    onChange={e => setScopes(s => ({ ...s, [book.id]: { ...sc, kind: e.target.value } }))}
+                >
+                    <option value="unknown">{t('atlas.unknownKind')}</option>
+                    <option value="fiction">{t('atlas.fiction')}</option>
+                    <option value="nonfiction">{t('atlas.nonfiction')}</option>
+                </select>
+                {sc.kind === 'nonfiction' && (
+                    <input
+                        type="text"
+                        maxLength={80}
+                        value={sc.course}
+                        disabled={running}
+                        aria-label={t('atlas.courseOf', { title: book.title })}
+                        placeholder={sc.autoCourse ? t('atlas.autoCourse', { course: sc.autoCourse }) : t('atlas.autoCourseEmpty')}
+                        onChange={e => setScopes(s => ({ ...s, [book.id]: { ...sc, course: e.target.value } }))}
+                    />
+                )}
+            </div>
+        );
+    };
+
+    const seriesGroups = groups.filter(g => g.name);
+    const standalone = groups.find(g => !g.name)?.books || [];
 
     return (
         <section ref={panelRef} className="atlas-update-panel" aria-label={t('wiki.productionSettings')}>
@@ -138,52 +234,107 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
                 <span className="atlas-context-mode-hint">{t(running ? 'wiki.settingsLocked' : 'wiki.contextModeHint')}</span>
             </div>
 
-            <details className="atlas-settings-details" open={!data.graph || missingKinds.length > 0}>
+            <details className="atlas-settings-details" open>
                 <summary>{t('wiki.sourcesAndKinds')}</summary>
                 <p>{t('wiki.sourcesIntro1')} {t('wiki.sourcesIntro2')}</p>
-                {!running && linked.length > 0 && (missingKinds.length > 0 || unknownKinds.length > 0) && (
-                    <>
+
+                {!running && linked.length > 0 && books.length > 0 && (
+                    <div className="atlas-step-box">
+                        <div className="atlas-step-title">{t('wiki.step1Classify')}</div>
                         <label className="atlas-web-option">
-                            <input type="checkbox" checked={webSearch} onChange={e => setWebSearch(e.target.checked)} />
+                            <input type="checkbox" checked={webSearch} disabled={busy} onChange={e => setWebSearch(e.target.checked)} />
                             {t('wiki.classifyWeb')}
                         </label>
                         <div className="atlas-actions">
-                            <button type="button" disabled={busy} onClick={handleClassify}>
-                                {t(missingKinds.length ? 'wiki.classifyKinds' : 'wiki.retryKinds')}
+                            {(missingKinds.length > 0 || unknownKinds.length > 0) && (
+                                <button type="button" disabled={busy} onClick={() => handleClassify({ all: false })}>
+                                    {classifying ? t('wiki.classifyRunning') : t(missingKinds.length ? 'wiki.classifyKinds' : 'wiki.retryKinds')}
+                                </button>
+                            )}
+                            <button type="button" disabled={busy} onClick={() => handleClassify({ all: true })}>
+                                {classifying ? t('wiki.classifyRunning') : t('wiki.classifyAll')}
                             </button>
                         </div>
-                    </>
+                    </div>
                 )}
-                <div className="atlas-books-list">
-                    {(data.books || []).map(book => {
-                        const sc = scopes[book.id] || { kind: 'unknown', course: '', autoCourse: '' };
-                        return (
-                            <div key={book.id} className="atlas-scope">
-                                <span>{book.title}</span>
-                                <select
-                                    aria-label={t('atlas.kindOf', { title: book.title })}
-                                    value={sc.kind}
-                                    disabled={running}
-                                    onChange={e => setScopes(s => ({ ...s, [book.id]: { ...sc, kind: e.target.value } }))}
-                                >
-                                    <option value="unknown">{t('atlas.unknownKind')}</option>
-                                    <option value="fiction">{t('atlas.fiction')}</option>
-                                    <option value="nonfiction">{t('atlas.nonfiction')}</option>
-                                </select>
-                                {sc.kind === 'nonfiction' && (
-                                    <input
-                                        type="text"
-                                        maxLength={80}
-                                        value={sc.course}
-                                        disabled={running}
-                                        aria-label={t('atlas.courseOf', { title: book.title })}
-                                        placeholder={sc.autoCourse ? t('atlas.autoCourse', { course: sc.autoCourse }) : t('atlas.autoCourseEmpty')}
-                                        onChange={e => setScopes(s => ({ ...s, [book.id]: { ...sc, course: e.target.value } }))}
-                                    />
-                                )}
-                            </div>
-                        );
-                    })}
+
+                <div className="atlas-step-box">
+                    <div className="atlas-select-header">
+                        <span className="atlas-step-title">{t('wiki.step2ChooseBooks')}</span>
+                        <span className="atlas-select-summary">
+                            {t('wiki.selectedSummary', { selected: selectedSet.size, total: books.length })}
+                            {addedCount > 0 && <em className="atlas-delta is-add"> {t('wiki.addingCount', { count: addedCount })}</em>}
+                            {removedCount > 0 && <em className="atlas-delta is-remove"> {t('wiki.removingCount', { count: removedCount })}</em>}
+                        </span>
+                    </div>
+                    {!running && books.length > 0 && (
+                        <div className="atlas-select-tools">
+                            <button type="button" onClick={() => setSelected(new Set(books.map(b => b.id)))}>{t('wiki.selectAll')}</button>
+                            <button type="button" onClick={() => setSelected(new Set())}>{t('wiki.selectNone')}</button>
+                            {graphBookIds.size > 0 && (
+                                <button type="button" onClick={() => setSelected(new Set(books.filter(b => graphBookIds.has(b.id)).map(b => b.id)))}>{t('wiki.selectCurrentMap')}</button>
+                            )}
+                        </div>
+                    )}
+
+                    <div className="atlas-books-list">
+                        {seriesGroups.map(({ name, books: sBooks }) => {
+                            const countOn = sBooks.filter(b => selectedSet.has(b.id)).length;
+                            const allOn = countOn === sBooks.length;
+                            const someOn = countOn > 0 && !allOn;
+                            const openGroup = Boolean(expandedSeries[name]);
+                            const distinctKinds = new Set(sBooks.map(b => scopes[b.id]?.kind || 'unknown'));
+                            const sharedKind = distinctKinds.size === 1 ? [...distinctKinds][0] : '';
+                            const inMapCount = sBooks.filter(b => graphBookIds.has(b.id)).length;
+                            return (
+                                <div key={`series:${name}`} className="atlas-series-group">
+                                    <div className={`atlas-series-row${allOn ? ' is-selected' : ''}`}>
+                                        <div className="atlas-series-lead">
+                                            <SeriesCheckbox
+                                                checked={allOn}
+                                                indeterminate={someOn}
+                                                disabled={running}
+                                                label={name}
+                                                onChange={() => toggleSeries(sBooks)}
+                                            />
+                                            <button
+                                                type="button"
+                                                className="atlas-series-toggle"
+                                                aria-expanded={String(openGroup)}
+                                                onClick={() => setExpandedSeries(prev => ({ ...prev, [name]: !prev[name] }))}
+                                            >
+                                                <span className="atlas-series-caret">{openGroup ? '▾' : '▸'}</span>
+                                                <span className="atlas-series-name">{name}</span>
+                                                <span className="atlas-series-count">{countOn}/{sBooks.length}</span>
+                                                {inMapCount === sBooks.length && <span className="atlas-in-map-badge">{t('wiki.inCurrentMap')}</span>}
+                                            </button>
+                                        </div>
+                                        <select
+                                            aria-label={t('atlas.kindOf', { title: name })}
+                                            value={sharedKind}
+                                            disabled={running}
+                                            onChange={e => e.target.value && setSeriesKind(sBooks, e.target.value)}
+                                        >
+                                            {!sharedKind && <option value="">—</option>}
+                                            <option value="unknown">{t('atlas.unknownKind')}</option>
+                                            <option value="fiction">{t('atlas.fiction')}</option>
+                                            <option value="nonfiction">{t('atlas.nonfiction')}</option>
+                                        </select>
+                                    </div>
+                                    {openGroup && (
+                                        <div className="atlas-series-children">
+                                            {sBooks.map(book => renderBookRow(book, true))}
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+
+                        {standalone.length > 0 && seriesGroups.length > 0 && (
+                            <div className="atlas-standalone-heading">{t('wiki.standaloneBooks')}</div>
+                        )}
+                        {standalone.map(book => renderBookRow(book, false))}
+                    </div>
                 </div>
             </details>
 
@@ -193,12 +344,14 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
                 ) : (
                     <>
                         {linked.length > 0 && (
-                            <button type="button" className="atlas-primary" disabled={busy || !data.books?.length} onClick={() => handleStart(false)}>
-                                {t(data.state?.status === 'paused' ? 'wiki.resumeMap' : data.graph ? 'wiki.updateMap' : 'wiki.buildMap')}
+                            <button type="button" className="atlas-primary" disabled={busy || !selectedSet.size} onClick={() => handleStart(false)}>
+                                {data.state?.status === 'paused'
+                                    ? t('wiki.resumeMap')
+                                    : t(data.graph ? 'wiki.updateMapCount' : 'wiki.buildMapCount', { count: selectedSet.size })}
                             </button>
                         )}
                         {data.graph && linked.length > 0 && (
-                            <button type="button" disabled={busy} onClick={() => setConfirm('rebuild')}>{t('wiki.rebuildFromScratch')}</button>
+                            <button type="button" disabled={busy || !selectedSet.size} onClick={() => setConfirm('rebuild')}>{t('wiki.rebuildFromScratch')}</button>
                         )}
                         {data.state && (
                             <button type="button" className="atlas-danger" disabled={busy} onClick={() => setConfirm('delete')}>{t('wiki.deleteMap')}</button>
