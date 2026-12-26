@@ -25,5 +25,8 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.3.289",
     "typebox": "^1.3.27"
+  },
+  "optionalDependencies": {
+    "firebase-admin": "^14.7.0"
   }
 }

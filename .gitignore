@@ -2,5 +2,11 @@ node_modules/
 .venv/
 data/
 .env
+.env.*
+!.env.example
+env/
+*.key
+*service-account*.json
+*adminsdk*.json
 extension/core/
 frontend/dist/
