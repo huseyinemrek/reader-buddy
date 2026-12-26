@@ -878,5 +878,9 @@ test('covers view supports per-series ordered and folder modes on the same page 
     await page.click('.series-card .remove-series-icon');
     await page.waitForSelector('.series-eyebrow');
     assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(3)', 'Epsilon']);
+    // Switching to List view keeps the series grouped together without letting standalone books split it.
+    await page.click('.library-view-switch button[data-view="rows"]');
+    await page.waitForSelector('.library-grid[data-view="list"] .series-eyebrow');
+    assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(3)', 'Epsilon']);
     assert.deepEqual(problems, []);
 });

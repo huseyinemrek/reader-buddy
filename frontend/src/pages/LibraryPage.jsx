@@ -212,8 +212,8 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
     const resume = !view.toRead ? latestReadingBook(sorted) : null;
     const allSeriesGroups = useMemo(() => groupSeries(sorted, { preserveOrder: sort === 'own' }), [sorted, sort]);
     const libraryItems = useMemo(
-        () => buildLibraryItems(shown, { sort, loc: locale(), flat: view.show === 'rows' || terms.length > 0 }),
-        [shown, sort, language, view.show, terms.length]
+        () => buildLibraryItems(shown, { sort, loc: locale(), flat: terms.length > 0 }),
+        [shown, sort, language, terms.length]
     );
     const seriesNames = useMemo(() => allSeriesGroups.filter(g => g.name).map(g => g.name), [allSeriesGroups]);
     const seriesByBook = useMemo(() => {
@@ -653,7 +653,7 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
                     data-searching={String(terms.length > 0)}
                 >
                     {!loadError && libraryItems.flatMap((item, index) => {
-                        if (item.type === 'series' && collapsedSet.has(seriesFoldKey(item.name))) {
+                        if (item.type === 'series' && view.show === 'covers' && collapsedSet.has(seriesFoldKey(item.name))) {
                             return [(
                                 <SeriesCard
                                     key={item.key}
@@ -687,7 +687,7 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
                                     onStartRenameSeries={startRenameSeries}
                                     onCommitRenameSeries={commitRenameSeries}
                                     onCancelRenameSeries={() => setEditingSeries(null)}
-                                    onCollapseSeries={toggleSeriesCollapsed}
+                                    onCollapseSeries={view.show === 'covers' ? toggleSeriesCollapsed : undefined}
                                     onUngroupSeries={ungroupSeries}
                                     onRemoveFromSeries={removeBookFromSeries}
                                     onEdit={setEditingBook}
