@@ -872,6 +872,7 @@ test('covers view supports per-series ordered and folder modes on the same page 
     await page.click('.series-card .series-open');
     await page.waitForSelector('dialog.series-folder-dialog[open]');
     assert.equal(await page.$$eval('dialog.series-folder-dialog .book-card', els => els.length), 3);
+    assert.ok(await page.$eval('dialog.series-folder-dialog', d => d.scrollWidth <= d.clientWidth), 'no horizontal scrollbar inside series folder dialog');
     await page.keyboard.press('Escape');
     // Expand it back to ordered inline cards from the folder card's button.
     await page.click('.series-card .remove-series-icon');
