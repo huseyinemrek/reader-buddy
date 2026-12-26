@@ -70,7 +70,7 @@ export function useMapData() {
     }, [refresh]);
 
     const startMap = useCallback(body => runAction('/map', { method: 'POST', body }), [runAction]);
-    const classify = useCallback(body => runAction('/map/classify', { method: 'POST', body }), [runAction]);
+    const classify = useCallback((body, extra = {}) => runAction('/map/classify', { method: 'POST', body, ...extra }), [runAction]);
     const switchModel = useCallback(body => runAction('/map/model', { method: 'PUT', body }), [runAction]);
     const stopMap = useCallback(() => runAction('/map/run', { method: 'DELETE' }), [runAction]);
     const forgetMap = useCallback(async () => { setSnapshot(null); return runAction('/map', { method: 'DELETE' }); }, [runAction]);

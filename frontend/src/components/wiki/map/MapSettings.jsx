@@ -9,6 +9,12 @@ import { ConfirmDialog } from '../../layout/ConfirmDialog.jsx';
 
 const LANGUAGES = ['Türkçe', 'English', 'Deutsch', 'Français', 'Español', 'Italiano', 'Português', 'Русский', 'العربية'];
 
+const levelLabel = level => {
+    const key = `chatPanel.levels.${level}`;
+    const found = t(key);
+    return found === key ? level.charAt(0).toUpperCase() + level.slice(1) : found;
+};
+
 function SeriesCheckbox({ checked, indeterminate, disabled, onChange, label }) {
     const ref = useRef(null);
     useEffect(() => { if (ref.current) ref.current.indeterminate = Boolean(indeterminate); }, [indeterminate]);
@@ -35,6 +41,7 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
     const [classifying, setClassifying] = useState(false);
     const [busy, setBusy] = useState(false);
     const [confirm, setConfirm] = useState(null);
+    const classifyAbortRef = useRef(null);
 
     const graphBookIds = useMemo(() => new Set((data.graph?.documents || []).map(d => d.id)), [data.graph]);
     const savedScopeIds = useMemo(() => new Set((data.state?.scopes || []).map(s => s?.id).filter(Boolean)), [data.state?.scopes]);
@@ -89,6 +96,8 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
     if (!open) return null;
 
     const currentAcc = linked.find(a => a.id === choice.provider);
+    const currentModel = currentAcc?.models.find(m => m.id === choice.model) || currentAcc?.models[0];
+    const currentLevels = currentModel?.levels || [];
     const books = data.books || [];
     const selectedSet = selected || new Set();
     const missingKinds = books.filter(b => !data.kinds?.some(k => k.id === b.id));
@@ -112,13 +121,26 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
 
     async function handleClassify({ all = false } = {}) {
         if (!choice.provider) { chat.open({ accounts: true }); return; }
+        classifyAbortRef.current?.abort();
+        const ctrl = new AbortController();
+        classifyAbortRef.current = ctrl;
         setClassifying(true);
         setBusy(true);
         try {
             const retry = all ? [] : (missingKinds.length ? [] : unknownKinds.map(b => b.id));
-            await onClassify({ ...choice, web: webSearch, retry, all });
+            await onClassify({ ...choice, web: webSearch, retry, all }, { signal: ctrl.signal });
             toast(t('atlas.classifyReview', { action: t(data.graph ? 'wiki.updateMap' : 'wiki.buildMap') }));
-        } finally { setClassifying(false); setBusy(false); }
+        } catch (err) {
+            if (err?.name !== 'AbortError') throw err;
+        } finally {
+            if (classifyAbortRef.current === ctrl) classifyAbortRef.current = null;
+            setClassifying(false);
+            setBusy(false);
+        }
+    }
+
+    function handleCancelClassify() {
+        classifyAbortRef.current?.abort();
     }
 
     async function handleStart(fullRebuild = false) {
@@ -211,6 +233,13 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
                             {(currentAcc?.models || []).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                         </select>
                     </label>
+                    {currentLevels.length > 0 && (
+                        <label>{t('modelMenu.effort')}
+                            <select value={currentLevels.includes(choice.level) ? choice.level : currentLevels[0]} onChange={e => handleModelChange(choice.provider, choice.model, e.target.value)}>
+                                {currentLevels.map(lv => <option key={lv} value={lv}>{levelLabel(lv)}</option>)}
+                            </select>
+                        </label>
+                    )}
                     <label>{t('wiki.language')}
                         <select value={language} disabled={running} onChange={e => setLanguage(e.target.value)}>
                             {LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
@@ -246,14 +275,23 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
                             {t('wiki.classifyWeb')}
                         </label>
                         <div className="atlas-actions">
-                            {(missingKinds.length > 0 || unknownKinds.length > 0) && (
-                                <button type="button" disabled={busy} onClick={() => handleClassify({ all: false })}>
-                                    {classifying ? t('wiki.classifyRunning') : t(missingKinds.length ? 'wiki.classifyKinds' : 'wiki.retryKinds')}
-                                </button>
+                            {classifying ? (
+                                <>
+                                    <span>{t('wiki.classifyRunning')}</span>
+                                    <button type="button" className="atlas-danger" onClick={handleCancelClassify}>{t('wiki.stop')}</button>
+                                </>
+                            ) : (
+                                <>
+                                    {(missingKinds.length > 0 || unknownKinds.length > 0) && (
+                                        <button type="button" disabled={busy} onClick={() => handleClassify({ all: false })}>
+                                            {t(missingKinds.length ? 'wiki.classifyKinds' : 'wiki.retryKinds')}
+                                        </button>
+                                    )}
+                                    <button type="button" disabled={busy} onClick={() => handleClassify({ all: true })}>
+                                        {t('wiki.classifyAll')}
+                                    </button>
+                                </>
                             )}
-                            <button type="button" disabled={busy} onClick={() => handleClassify({ all: true })}>
-                                {classifying ? t('wiki.classifyRunning') : t('wiki.classifyAll')}
-                            </button>
                         </div>
                     </div>
                 )}
@@ -345,9 +383,7 @@ export function MapSettings({ open, onClose, toggleRef, data, accounts, onStart,
                     <>
                         {linked.length > 0 && (
                             <button type="button" className="atlas-primary" disabled={busy || !selectedSet.size} onClick={() => handleStart(false)}>
-                                {data.state?.status === 'paused'
-                                    ? t('wiki.resumeMap')
-                                    : t(data.graph ? 'wiki.updateMapCount' : 'wiki.buildMapCount', { count: selectedSet.size })}
+                                {t(data.graph ? 'wiki.updateMapCount' : 'wiki.buildMapCount', { count: selectedSet.size })}
                             </button>
                         )}
                         {data.graph && linked.length > 0 && (

@@ -13,15 +13,14 @@ export function kindDigestOf(book, fileMeta = '') {
 }
 
 function parseKinds(answer, items) {
-    const map = new Map();
+    const map = new Map(), validIds = new Set(items.map(it => it.id));
     for (const { tag, text } of taggedLines(answer)) {
         if (tag !== 'kind') continue;
-        const [id, raw] = text.split(/\s*\|\s*/u);
-        const kind = clean(raw).toLowerCase();
-        if (id && VALID_KINDS.has(kind)) map.set(id.trim(), kind);
+        const [rawId, raw] = text.split(/\s*\|\s*/u);
+        const id = rawId?.trim(), kind = clean(raw).toLowerCase();
+        if (id && validIds.has(id) && VALID_KINDS.has(kind)) map.set(id, kind);
     }
-    const values = items.map(it => map.get(it.id));
-    return values.every(Boolean) ? values : null;
+    return map;
 }
 
 /** Reads up to 4 opening units (max 800 chars) without triggering OCR. */
@@ -77,14 +76,17 @@ export async function classifyBatch(books, { texts, run, searchWeb, web = true, 
     }
     const kinds = new Map();
     const askStage = async (subset, stage) => {
-        if (!subset.length) return;
-        for (let attempt = 0; attempt < 2; attempt += 1) {
+        let pending = subset;
+        for (let attempt = 0; attempt < 2 && pending.length; attempt += 1) {
             signal?.throwIfAborted();
-            const answer = await run({ system: MAP_SYSTEM, prompt: classifyPrompt(subset, stage) });
-            const parsed = parseKinds(answer, subset);
-            if (parsed) { subset.forEach((it, idx) => kinds.set(it.id, parsed[idx])); return; }
+            const answer = await run({ system: MAP_SYSTEM, prompt: classifyPrompt(pending, stage) });
+            const parsed = parseKinds(answer, pending);
+            for (const [id, kind] of parsed) kinds.set(id, kind);
+            pending = pending.filter(it => !parsed.has(it.id));
         }
-        if (stage === 'catalog') throw Object.assign(new Error('noKinds'), { status: 422, key: 'server.noKinds' });
+        if (stage === 'catalog' && subset.some(it => !kinds.has(it.id))) {
+            if (!subset.some(it => kinds.has(it.id))) throw Object.assign(new Error('noKinds'), { status: 422, key: 'server.noKinds' });
+        }
     };
 
     await askStage(items, 'catalog');
@@ -151,9 +153,9 @@ export async function classifyLibrary({ store, map, texts, fileOf = b => b.file,
             missing.push({ book, digest });
         }
     }
-    for (let i = 0; i < missing.length; i += 40) {
+    for (let i = 0; i < missing.length; i += 80) {
         signal?.throwIfAborted();
-        const slice = missing.slice(i, i + 40);
+        const slice = missing.slice(i, i + 80);
         const kinds = await classifyBatch(slice.map(x => x.book), { texts, run, searchWeb, web, signal });
         slice.forEach(({ book, digest }, idx) => {
             const current = store.book(book.id);
