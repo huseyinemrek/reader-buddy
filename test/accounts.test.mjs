@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { AUTH_POLICY, BASE_POLICY, authPolicy } from '../server/config/env.mjs';
 import { createRateLimit } from '../server/middleware/limits.mjs';
+import { authErrorMessage, signInWithGoogle } from '../frontend/src/services/auth.js';
+import { setLanguage } from '../frontend/src/i18n/index.js';
 import { startServer, makePdf, makeEpub } from './helpers.mjs';
 
 const goodKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -303,4 +309,104 @@ test('admin authorization requires UID or verified email, and manages access, bo
     assert.equal(deletedAccount.json.blocked, true);
     assert.deepEqual(deletedAccount.json.firebase, { deleted: true });
     assert.equal((await call('GET', '/books', undefined, bearer(bob))).status, 403);
+});
+
+test('auth mode sets CSP and COOP headers required for Firebase Google Sign-In popups', async t => {
+    const siteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-site-'));
+    t.after(() => fs.rmSync(siteDir, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(siteDir, 'index.html'), '<!doctype html><html><body>ok</body></html>');
+
+    const local = await startServer(t, { site: siteDir });
+    const localPage = await fetch(`${local.site}/`);
+    assert.equal(localPage.headers.get('content-security-policy'), BASE_POLICY);
+    assert.equal(localPage.headers.get('cross-origin-opener-policy'), null);
+
+    const enabled = await startServer(t, {
+        site: siteDir,
+        env: {},
+        auth: {
+            projectId: PROJECT_ID,
+            firebaseConfig: { configured: true, projectId: PROJECT_ID, apiKey: 'test-api-key', authDomain: `${PROJECT_ID}.firebaseapp.com`, messagingSenderId: '', appId: '' },
+            certs: CERTS
+        }
+    });
+    for (const pathname of ['/', '/admin', '/api/runtime-config']) {
+        const res = await fetch(`${enabled.site}${pathname}`);
+        assert.equal(res.status, 200, pathname);
+        const csp = res.headers.get('content-security-policy') || '';
+        assert.equal(csp, AUTH_POLICY, pathname);
+        assert.match(csp, /script-src 'self' https:\/\/www\.gstatic\.com https:\/\/apis\.google\.com/u);
+        assert.match(csp, /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/accounts\.google\.com/u);
+        assert.match(csp, /connect-src 'self' https:\/\/identitytoolkit\.googleapis\.com https:\/\/securetoken\.googleapis\.com https:\/\/www\.googleapis\.com/u);
+        assert.match(csp, /img-src 'self' data: blob:/u);
+        assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups', pathname);
+    }
+
+    assert.equal(authPolicy(`${PROJECT_ID}.firebaseapp.com`), AUTH_POLICY);
+    assert.match(authPolicy('auth.reader.example'), /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/accounts\.google\.com https:\/\/auth\.reader\.example/u);
+    assert.equal(authPolicy('evil.example; script-src *'), AUTH_POLICY);
+});
+
+test('Google-authenticated Firebase ID tokens work for API and admin email access', async t => {
+    const { call } = await startAuthServer(t, {
+        auth: { adminEmails: ['google-admin@example.com'] }
+    });
+    const googleToken = signToken({
+        sub: 'uid-google-1',
+        email: 'google-admin@example.com',
+        email_verified: true,
+        name: 'Google Reader',
+        picture: 'https://lh3.googleusercontent.com/a/example',
+        firebase: {
+            identities: { 'google.com': ['109876543210'], email: ['google-admin@example.com'] },
+            sign_in_provider: 'google.com'
+        }
+    });
+    const books = await call('GET', '/books', undefined, bearer(googleToken));
+    assert.equal(books.status, 200);
+    assert.deepEqual(books.json, []);
+    const me = await call('GET', '/admin/me', undefined, bearer(googleToken));
+    assert.equal(me.status, 200);
+    assert.equal(me.json.admin, true);
+    assert.equal(me.json.uid, 'uid-google-1');
+    assert.equal(me.json.email, 'google-admin@example.com');
+});
+
+test('signInWithGoogle configures select_account popup and authErrorMessage localizes popup errors', async t => {
+    t.after(() => setLanguage('tr'));
+    const calls = [];
+    class FakeGoogleAuthProvider {
+        setCustomParameters(params) { this.customParameters = params; }
+    }
+    const fakeAuth = { name: 'test-auth' };
+    const expectedResult = { user: { uid: 'uid-g1', email: 'g1@example.com' } };
+    const result = await signInWithGoogle({
+        auth: fakeAuth,
+        sdk: {
+            GoogleAuthProvider: FakeGoogleAuthProvider,
+            signInWithPopup: async (auth, provider) => {
+                calls.push({ auth, provider });
+                return expectedResult;
+            }
+        }
+    });
+    assert.equal(result, expectedResult);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].auth, fakeAuth);
+    assert.ok(calls[0].provider instanceof FakeGoogleAuthProvider);
+    assert.deepEqual(calls[0].provider.customParameters, { prompt: 'select_account' });
+
+    for (const [lang, expected] of [
+        ['tr', { blocked: /penceresini engelledi/u, diff: /başka bir giriş yöntemiyle/u, domain: /yetkili değil/u, googleOff: /Google ile giriş kapalı/u, emailOff: /e-posta ile giriş/u }],
+        ['en', { blocked: /blocked the sign-in window/u, diff: /different sign-in method/u, domain: /not authorized/u, googleOff: /Google is turned off/u, emailOff: /by email is turned off/u }]
+    ]) {
+        setLanguage(lang);
+        assert.equal(authErrorMessage({ code: 'auth/popup-closed-by-user' }, 'google'), '');
+        assert.equal(authErrorMessage({ code: 'auth/cancelled-popup-request' }, 'google'), '');
+        assert.match(authErrorMessage({ code: 'auth/popup-blocked' }, 'google'), expected.blocked);
+        assert.match(authErrorMessage({ code: 'auth/account-exists-with-different-credential' }, 'google'), expected.diff);
+        assert.match(authErrorMessage({ code: 'auth/unauthorized-domain' }, 'google'), expected.domain);
+        assert.match(authErrorMessage({ code: 'auth/operation-not-allowed' }, 'google'), expected.googleOff);
+        assert.match(authErrorMessage({ code: 'auth/operation-not-allowed' }, 'signin'), expected.emailOff);
+    }
 });

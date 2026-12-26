@@ -3,7 +3,7 @@ import { Refusal } from '../http.mjs';
 
 const EXTENSION_CORS_PATHS = /^\/api\/(?:runtime-config|firebase-config|speech(?:\/.*)?)$/u;
 
-/** Tracks response cancellation, sets CSP policy on req, and guards host and cross-origin writes. */
+/** Tracks response cancellation, sets CSP/COOP policy, and guards host and cross-origin writes. */
 export function createSecurity({ auth, policy, extensionOrigins = [] }) {
     const allowedOrigins = new Set(extensionOrigins);
 
@@ -12,6 +12,8 @@ export function createSecurity({ auth, policy, extensionOrigins = [] }) {
         res.once('close', () => gone.abort());   // nobody waits for the answer any more
         req.gone = gone.signal;
         req.appPolicy = policy;
+        // Firebase signInWithPopup requires window.opener communication across the OAuth popup.
+        if (auth.enabled) res.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
 
         try {
             const pathname = new URL(req.originalUrl, 'http://ink').pathname;

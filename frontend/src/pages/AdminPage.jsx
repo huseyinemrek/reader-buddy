@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.js';
 import { useLocale } from '../hooks/useLocale.js';
 import { setAuth } from '../services/api.js';
-import { loadFirebase, loadRuntime } from '../services/auth.js';
+import { loadFirebase, loadRuntime, signInWithGoogle } from '../services/auth.js';
 import {
     deleteAdminAccount,
     deleteAdminBook,
@@ -218,6 +218,7 @@ export function AdminPage() {
                             disabled={!firebase}
                             signInSubtitle={() => t('admin.signInSubtitle')}
                             onSignIn={(address, pass) => firebase.sdk.signInWithEmailAndPassword(firebase.auth, address, pass)}
+                            onGoogleSignIn={() => signInWithGoogle(firebase)}
                         />
                     </section>
                 )}

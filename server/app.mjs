@@ -4,9 +4,9 @@ import path from 'node:path';
 import express from 'express';
 import {
     ASSET_ROUTE,
-    AUTH_POLICY,
     BASE_POLICY,
     STYLE_FILE,
+    authPolicy,
     resolveExtensionOrigins,
     resolveSiteDir
 } from './config/env.mjs';
@@ -68,7 +68,7 @@ export function createApp({
     const auth = createAuth({ folder, env, ...authOptions });
     const limits = createLimits({ env, overrides: limitOptions?.overrides || limitOptions, now: limitOptions?.now });
     const adminUsers = createAdminUsers({ file: env.FIREBASE_SERVICE_ACCOUNT_FILE, projectId: () => auth.projectId, ...adminUsersOptions });
-    const policy = auth.enabled ? AUTH_POLICY : BASE_POLICY;
+    const policy = auth.enabled ? authPolicy(auth.clientConfig()?.authDomain) : BASE_POLICY;
     const extensionOrigins = resolveExtensionOrigins(env);
     const siteDir = resolveSiteDir(site);
 

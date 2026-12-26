@@ -16,7 +16,10 @@ read -r port data < <("$node" --env-file="$settings" -p '`${process.env.PORT || 
 [[ $data = /* && $data != "$root"/* && -d $data ]] || { echo "DATA_DIR must be a folder outside $root, with sign-in on." >&2; exit 1; }
 answers() { [ "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$port/api/books")" = 401 ]; }   # closed to whoever is not signed in
 
-was=ink-reader.service; systemctl is-active --quiet "$was" || was=reader.service
+was=''
+if systemctl is-active --quiet ink-reader.service; then was=ink-reader.service
+elif systemctl is-active --quiet reader.service; then was=reader.service
+fi
 rm -rf -- "$new"; cp -a -- "$release" "$new"; chown -R root:root "$new"; chmod 755 "$new"
 install -m 644 "$release/deploy/ink-reader.service" "$units/ink-reader.service"; systemctl daemon-reload
 
@@ -26,10 +29,10 @@ back() {
     journalctl -u ink-reader.service -n 20 --no-pager >&2 || true
     systemctl stop ink-reader.service || true
     if [ -d "$before" ]; then rm -rf -- "$app"; mv -- "$before" "$app"; fi
-    systemctl start "$was"
+    if [ -n "$was" ]; then systemctl start "$was"; fi
     exit 1
 }
-systemctl stop "$was"
+if [ -n "$was" ]; then systemctl stop "$was"; fi
 trap back EXIT
 # Nobody writes now: the databases of the new application are kept as they were, the last five times.
 if [ -d "$data/ink" ]; then

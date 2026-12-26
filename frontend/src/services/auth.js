@@ -28,10 +28,25 @@ export function authErrorMessage(error, mode = 'signin') {
         case 'auth/user-disabled':
             return t('signIn.disabled');
         case 'auth/operation-not-allowed':
-            return t('signIn.notAllowed');
+            return mode === 'google' ? t('signIn.googleNotAllowed') : t('signIn.notAllowed');
+        case 'auth/popup-closed-by-user':
+        case 'auth/cancelled-popup-request':
+            return '';
+        case 'auth/popup-blocked':
+            return t('signIn.popupBlocked');
+        case 'auth/account-exists-with-different-credential':
+            return t('signIn.differentCredential');
+        case 'auth/unauthorized-domain':
+            return t('signIn.unauthorizedDomain');
         default:
             return t(mode === 'signup' ? 'signIn.signUpFailed' : 'signIn.signInFailed', { error: error?.message || String(error) });
     }
+}
+
+export function signInWithGoogle(firebase) {
+    const provider = new firebase.sdk.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    return firebase.sdk.signInWithPopup(firebase.auth, provider);
 }
 
 export async function loadRuntime() {

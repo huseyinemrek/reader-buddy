@@ -210,7 +210,7 @@ export function AdminDashboard({
                                     <IdentityCell label={user.email || t('admin.noEmail')} uid={user.uid} isAdmin={account?.admin} isYou={you} />
                                     <td className="admin-quiet">{formatTime(user.createdAt)}</td>
                                     <td className="admin-quiet">{formatTime(user.lastSignInAt)}</td>
-                                    <td>{(user.providers || []).map(id => (id === 'password' ? t('admin.password') : id)).join(', ') || '—'}</td>
+                                    <td>{(user.providers || []).map(id => (id === 'password' ? t('admin.password') : id === 'google.com' ? 'Google' : id)).join(', ') || '—'}</td>
                                     <td>{t(user.disabled ? 'admin.statusDisabled' : 'admin.statusActive')}</td>
                                     <td className="admin-quiet">{here}</td>
                                     <td>
