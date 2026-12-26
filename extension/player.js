@@ -4,6 +4,7 @@ import { letterAt, rangeOf } from './core/text.js';
 import { icon } from './core/ui.js';
 import { findArticle } from './article.js';
 import { createSpeechBridge } from './speech-bridge.js';
+import { createLiveWatcher, extractReadableBlocks, findFeedScope } from './watcher.js';
 import { t } from './words.js';
 
 const SELECTION_ROOT = 'p,li,dd,dt,blockquote,pre,figcaption,td,th,h1,h2,h3,h4,h5,h6,div,section,article,main';
@@ -27,6 +28,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .play[data-state="playing"] { box-shadow: 0 0 0 4px rgba(255, 152, 0, 0.35), 0 4px 15px rgba(255, 152, 0, 0.4); }
 .play[aria-busy="true"] .icon { animation: spin 1s linear infinite; }
 .play .icon { width: 22px; height: 22px; }
+.watch[aria-pressed="true"] { color: #FF9800; background: rgba(255, 152, 0, 0.16); }
+.watch[aria-pressed="true"][data-waiting="true"] { animation: pulse 1.6s ease-in-out infinite; }
 select { min-width: 0; height: 30px; padding: 0 4px; border: 1px solid #484848; border-radius: 8px;
     background: #2a2a2a; color: inherit; font: inherit; }
 .speed { flex: none; width: 70px; }
@@ -34,8 +37,27 @@ select { min-width: 0; height: 30px; padding: 0 4px; border: 1px solid #484848; 
 .voice { flex: 1 1 auto; max-width: 220px; }
 :focus-visible { outline: 2px solid #FF9800; outline-offset: 2px; }
 @keyframes spin { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .play, .play[aria-busy="true"] .icon { transition: none; animation: none; } }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 152, 0, 0.35); } 50% { box-shadow: 0 0 0 5px rgba(255, 152, 0, 0); } }
+@media (prefers-reduced-motion: reduce) { .play, .play[aria-busy="true"] .icon, .watch[aria-pressed="true"][data-waiting="true"] { transition: none; animation: none; } }
 `;
+
+function watchIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('aria-hidden', 'true');
+    const dot = document.createElementNS(ns, 'circle');
+    dot.setAttribute('cx', '12'); dot.setAttribute('cy', '12'); dot.setAttribute('r', '2');
+    dot.setAttribute('fill', 'currentColor'); dot.setAttribute('stroke', 'none');
+    svg.append(dot);
+    for (const d of ['M8.5 15.5a5 5 0 0 1 0-7', 'M15.5 8.5a5 5 0 0 1 0 7', 'M5.6 18.4a9 9 0 0 1 0-12.8', 'M18.4 5.6a9 9 0 0 1 0 12.8']) {
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', d);
+        svg.append(path);
+    }
+    return svg;
+}
 
 function findText(text) {
     const wanted = text.replace(/\s+/gu, '').slice(0, 80);
@@ -88,7 +110,7 @@ function firstWordOnScreen(blocks) {
     return blocks.length ? { index: 0, char: 0 } : null;
 }
 
-export function createPlayer({ storage = null, speech: speechOverride = null, notify = null } = {}) {
+export function createPlayer({ storage = null, speech: speechOverride = null, notify = null, idleMs = 15000, debounceMs = 250 } = {}) {
     const host = document.createElement('reader-speech');
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style'); style.textContent = STYLE;
@@ -103,24 +125,60 @@ export function createPlayer({ storage = null, speech: speechOverride = null, no
     const play = mkBtn('play', t('reader.readAloud'));
     const previous = mkBtn('prev', t('tts.prevParagraph'), 'prevTrack');
     const next = mkBtn('next', t('tts.nextParagraph'), 'nextTrack');
+    const watch = mkBtn('watch', t('extensionUi.liveWatch'));
+    watch.append(watchIcon());
     const speed = document.createElement('select'); speed.className = 'speed'; speed.title = t('tts.speed'); speed.setAttribute('aria-label', t('tts.speed'));
     const engine = document.createElement('select'); engine.className = 'engine'; engine.title = t('tts.source'); engine.setAttribute('aria-label', t('tts.source')); engine.hidden = true;
     const voice = document.createElement('select'); voice.className = 'voice'; voice.title = t('tts.voice'); voice.setAttribute('aria-label', t('tts.voice'));
     const close = mkBtn('close', t('tts.stop'), 'close');
-    bar.append(play, previous, next, speed, engine, voice, close);
+    bar.append(play, previous, next, watch, speed, engine, voice, close);
     shadow.append(style, box, bar);
 
     const speech = speechOverride || (typeof chrome !== 'undefined' && typeof chrome.runtime?.connect === 'function' ? createSpeechBridge() : null);
-    let marked = null, frame = 0, growing = false;
+    let marked = null, frame = 0, watcher = null, activeDoc = document, activeFrame = null;
+    let liveWatch = Boolean(storage?.get?.('voice.liveWatch', false));
     const life = new AbortController();
+
+    function ensureFrameHighlightStyle(doc) {
+        if (!doc || doc === document || doc.querySelector('style[data-reader-speech-hl]')) return;
+        const hl = doc.createElement('style');
+        hl.setAttribute('data-reader-speech-hl', '');
+        hl.textContent = '::highlight(word){background:rgba(255,213,79,.45);color:inherit;border-radius:2px}';
+        (doc.head || doc.documentElement)?.append(hl);
+    }
+
+    function clearWordHighlights() {
+        globalThis.CSS?.highlights?.delete('word');
+        if (activeDoc && activeDoc !== document) activeDoc.defaultView?.CSS?.highlights?.delete('word');
+    }
+
+    function syncWatchButton() {
+        const label = t(liveWatch ? 'extensionUi.liveWatchActive' : 'extensionUi.liveWatch');
+        watch.setAttribute('aria-pressed', String(liveWatch));
+        watch.title = label;
+        watch.setAttribute('aria-label', label);
+    }
+    syncWatchButton();
+    watch.addEventListener('click', () => {
+        liveWatch = !liveWatch;
+        storage?.set?.('voice.liveWatch', liveWatch);
+        syncWatchButton();
+        watcher?.refreshWait();
+    });
 
     function placeBox() {
         let rect = marked?.isConnected ? marked.getBoundingClientRect() : null;
-        if (rect && !rect.width) { const r = document.createRange(); r.selectNodeContents(marked); rect = r.getBoundingClientRect(); }
+        if (rect && !rect.width) { const r = (marked.ownerDocument || document).createRange(); r.selectNodeContents(marked); rect = r.getBoundingClientRect(); }
         if (!rect?.width) { box.style.display = 'none'; return; }
+        let left = rect.left, top = rect.top;
+        if (activeFrame?.isConnected && marked.ownerDocument !== document) {
+            const fRect = activeFrame.getBoundingClientRect();
+            left += fRect.left; top += fRect.top;
+        }
+        const view = marked.ownerDocument?.defaultView || globalThis;
         Object.assign(box.style, {
-            display: 'block', left: `${rect.left - 3}px`, top: `${rect.top - 3}px`,
-            width: `${rect.width + 6}px`, height: `${rect.height + 6}px`, borderColor: getComputedStyle(marked).color
+            display: 'block', left: `${left - 3}px`, top: `${top - 3}px`,
+            width: `${rect.width + 6}px`, height: `${rect.height + 6}px`, borderColor: view.getComputedStyle(marked).color
         });
     }
     const followBox = () => { if (marked && !frame) frame = requestAnimationFrame(() => { frame = 0; placeBox(); }); };
@@ -148,19 +206,31 @@ export function createPlayer({ storage = null, speech: speechOverride = null, no
         },
         get place() { return firstWordOnScreen(reader.view.blocks); },
         sees(range) {
+            const doc = range.startContainer.ownerDocument || document, win = doc.defaultView || globalThis;
             const rect = range.getBoundingClientRect();
             if (!rect.width && !rect.height) return true;
-            if (rect.top < 0 || rect.bottom > innerHeight || rect.left < -1 || rect.right > innerWidth + 1) return false;
-            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            if (rect.top < 0 || rect.bottom > win.innerHeight || rect.left < -1 || rect.right > win.innerWidth + 1) return false;
+            const hit = doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
             const parent = range.startContainer.parentElement;
             if (!hit) return false;
             if (parent?.contains(hit) || hit.contains(range.startContainer)) return true;
             const layer = parent?.closest('.textLayer');
             return Boolean(layer) && hit.closest('.textLayer') === layer;
         },
+        markWord(range) {
+            clearWordHighlights();
+            if (!range) return;
+            const win = range.startContainer.ownerDocument?.defaultView || globalThis;
+            if (win.CSS?.highlights && win.Highlight) win.CSS.highlights.set('word', new win.Highlight(range));
+        },
         follow({ index, char }) {
             const block = reader.view.blocks[index];
             if (!block) return;
+            if (block.ownerDocument !== document) {
+                block.scrollIntoView({ block: 'center', behavior: 'instant' });
+                placeBox();
+                return;
+            }
             const rect = rangeOf(block, char, char + 1).getBoundingClientRect();
             const by = rect.top - innerHeight / 3;
             if (Math.abs(by) < 1) return;
@@ -169,32 +239,21 @@ export function createPlayer({ storage = null, speech: speechOverride = null, no
             if (scrollY === y) block.scrollIntoView({ block: 'center', behavior: 'instant' });
             placeBox();
         },
-        more(at, signal) {
-            if (!growing || !at) return null;
-            return new Promise(resolve => {
-                const startLen = document.body.textContent.length, since = Date.now();
-                let lastLen = startLen;
-                const timer = setInterval(() => {
-                    const now = document.body.textContent.length;
-                    if (signal.aborted) { clearInterval(timer); return resolve(null); }
-                    if (now > startLen && (now - startLen >= 300 || now === lastLen)) {
-                        clearInterval(timer);
-                        const prevBlock = reader.view.blocks[at.index];
-                        const fresh = findArticle(document).blocks;
-                        reader.view.blocks = fresh;
-                        const idx = fresh.indexOf(prevBlock);
-                        if (idx >= 0) {
-                            const nextWord = prevBlock.textContent.slice(at.char).match(/^\S+\s+(\S)/u);
-                            if (nextWord) return resolve({ index: idx, char: at.char + nextWord.index + nextWord[0].length - 1 });
-                            if (fresh[idx + 1]) return resolve({ index: idx + 1, char: 0 });
-                        }
-                        const following = fresh.findIndex(b => prevBlock?.isConnected && (prevBlock.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
-                        return resolve(following >= 0 ? { index: following, char: 0 } : null);
-                    }
-                    lastLen = now;
-                    if (Date.now() - since > 15000) { clearInterval(timer); resolve(null); }
-                }, 700);
-            });
+        async more(at, signal) {
+            if (!watcher || !at) return null;
+            watch.dataset.waiting = 'true';
+            try {
+                const next = await watcher.wait(signal, {
+                    idleMs,
+                    isInfinite: () => liveWatch,
+                    isPaused: () => aloud.state === 'paused'
+                });
+                if (!next) return null;
+                reader.view.blocks = next.blocks;
+                return { index: next.index, char: next.char };
+            } finally {
+                delete watch.dataset.waiting;
+            }
         }
     };
 
@@ -204,30 +263,69 @@ export function createPlayer({ storage = null, speech: speechOverride = null, no
         speech,
         markBlock: block => { marked = block; placeBox(); },
         notify: notify || (msg => console.warn('Ink Reader:', msg)),
-        controls: { toggle: play, prevBtn: previous, nextBtn: next, stopBtn: null, speed, source: engine, sourceRow: engine, voice }
+        controls: { toggle: play, prevBtn: previous, nextBtn: next, stopBtn: null, speed, source: engine, sourceRow: engine, voice },
+        onState: state => { if (state === 'playing') watcher?.refreshWait(); }
     });
 
+    function activeSelection() {
+        const top = document.getSelection();
+        if (top?.rangeCount && !top.isCollapsed) return { sel: top, doc: document, frameEl: null };
+        for (const frameEl of document.querySelectorAll('iframe')) {
+            try {
+                const doc = frameEl.contentDocument, sel = doc?.getSelection?.();
+                if (sel?.rangeCount && !sel.isCollapsed) return { sel, doc, frameEl };
+            } catch { /* Cross-origin iframe; inaccessible by design. */ }
+        }
+        return null;
+    }
+
     function selectionPlace(blocks) {
-        const sel = document.getSelection();
-        if (!sel?.rangeCount || sel.isCollapsed) return null;
+        const found = activeSelection();
+        if (!found) return null;
+        const { sel, doc, frameEl } = found;
         const range = sel.getRangeAt(0);
         const container = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
-        const block = blocks.find(b => b === container || b.contains(container));
-        if (block) return { block, char: letterAt(block, range.startContainer, range.startOffset), inside: true };
-        const fallback = container?.closest?.(SELECTION_ROOT) || document.body;
-        return { block: fallback, char: letterAt(fallback, range.startContainer, range.startOffset), inside: false };
+        const block = doc === document ? blocks.find(b => b === container || b.contains(container)) : null;
+        if (block) return { block, char: letterAt(block, range.startContainer, range.startOffset), inside: true, doc, frameEl, sel };
+        const fallback = container?.closest?.(SELECTION_ROOT) || container || doc.body;
+        return { block: fallback, char: letterAt(fallback, range.startContainer, range.startOffset), inside: false, doc, frameEl, sel };
     }
 
     function begin(fromSelection = false) {
+        watcher?.stop();
+        watcher = null;
+        clearWordHighlights();
         const pdf = document.contentType === 'application/pdf' ? document.querySelector('.reader-pdf-text') : null;
-        const article = pdf ? { blocks: [...pdf.querySelectorAll('.reader-pdf-block')].length ? [...pdf.querySelectorAll('.reader-pdf-block')] : [pdf] } : findArticle(document);
+        const article = pdf ? { section: pdf, blocks: [...pdf.querySelectorAll('.reader-pdf-block')].length ? [...pdf.querySelectorAll('.reader-pdf-block')] : [pdf] } : findArticle(document);
         const picked = selectionPlace(article.blocks);
-        growing = !pdf && !(picked && !picked.inside);
-        reader.view.blocks = growing || pdf ? article.blocks : [picked.block];
+        activeDoc = picked?.doc || document;
+        activeFrame = picked?.frameEl || null;
+        if (activeDoc !== document) ensureFrameHighlightStyle(activeDoc);
+        let blocks, scope = null, startBlock = null, startChar = 0;
+        if (pdf) {
+            blocks = article.blocks;
+            if (picked) { startBlock = picked.block; startChar = picked.char; }
+        } else if (picked && !picked.inside) {
+            const feed = findFeedScope(picked.block, activeDoc, host);
+            scope = { root: feed.root, kind: feed.kind };
+            const found = feed.kind === 'feed' ? extractReadableBlocks(feed.root, { host }) : [picked.block];
+            blocks = found.length ? found : [picked.block];
+            startBlock = blocks.find(b => b === picked.block || b.contains(picked.block) || picked.block.contains(b)) || blocks[0];
+            startChar = startBlock === picked.block ? picked.char : 0;
+        } else {
+            blocks = article.blocks.length ? article.blocks : extractReadableBlocks(document.body, { host });
+            scope = { root: article.section || document.body, kind: 'article' };
+            if (picked) { startBlock = picked.block; startChar = picked.char; }
+        }
+        reader.view.blocks = blocks;
+        if (scope) {
+            watcher = createLiveWatcher({ doc: activeDoc, host, scope, initialBlocks: blocks, debounceMs });
+            watcher.start();
+        }
         if (!host.isConnected) document.documentElement.append(host);
         if (picked) {
-            document.getSelection().removeAllRanges();
-            void aloud.read({ index: Math.max(0, reader.view.blocks.indexOf(picked.block)), char: picked.char });
+            picked.sel.removeAllRanges();
+            void aloud.read({ index: Math.max(0, reader.view.blocks.indexOf(startBlock)), char: startChar });
             return;
         }
         if (fromSelection) return;
@@ -237,11 +335,14 @@ export function createPlayer({ storage = null, speech: speechOverride = null, no
     }
 
     close.addEventListener('click', () => run('stop'));
+    life.signal.addEventListener('abort', () => { watcher?.stop(); watcher = null; }, { once: true });
 
     function run(order) {
         const { command, text } = typeof order === 'string' ? { command: order } : order;
         if (text && document.getSelection()?.isCollapsed !== false) findText(text);
         if (command === 'stop') {
+            watcher?.stop();
+            watcher = null;
             aloud.stop();
             marked = null;
             box.style.display = 'none';

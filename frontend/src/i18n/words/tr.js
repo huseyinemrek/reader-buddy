@@ -241,7 +241,9 @@ const tr = {
         noAudio: 'Ses alınamadı.',
         voices: 'TTS API sesleri alınamadı.',
         noVoices: 'Kullanılabilecek ses yok.',
-        stoppedWithError: 'Sesli okuma durdu. {error}'
+        stoppedWithError: 'Sesli okuma durdu. {error}',
+        needExtensionOrEdge: 'Sunucu üzerinden sesli okuma yalnız yönetici hesabında açıktır. Edge seslerini dinlemek için tarayıcı eklentisini indirin veya Microsoft Edge kullanın.',
+        installExtension: 'Eklentiyi indir'
     },
     notes: {
         title: 'Kitap notları',
@@ -975,6 +977,7 @@ const tr = {
         sessionExpired: 'Oturum süresi dolmuş. Lütfen tekrar giriş yapın.',
         authRequired: 'Yetkilendirme gerekli. Lütfen giriş yapın.',
         ttsSilent: 'TTS API yanıt vermedi.',
+        speechAdminOnly: 'Sunucu üzerinden sesli okuma yalnız yönetici hesabında açıktır. Edge seslerini dinlemek için tarayıcı eklentisini indirin veya Microsoft Edge kullanın.',
         requestCancelled: 'İstek iptal edildi.',
         bookTooBig: 'Kitap dosyası en fazla {size} MB olabilir.',
         firebaseKeyUnread: 'Firebase yönetici anahtarı okunamadı ({code}).',
@@ -1327,6 +1330,8 @@ const tr = {
     },
     extensionUi: {
         actionTitle: 'Sesli oku',
+        liveWatch: 'Canlı izle (değişen metni otomatik oku)',
+        liveWatchActive: 'Canlı izleme açık (yeni metin bekleniyor)',
         contextMenu: 'Seçili yerden sesli oku',
         cannotRead: 'Bu sayfa sesli okunamıyor: {error}',
         optionsTitle: 'Reader Sesli Okuma — Seçenekler',

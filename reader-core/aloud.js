@@ -1,5 +1,6 @@
 // Reading aloud: from a word on, paragraph after paragraph, with the word and its paragraph marked and kept in view.
-import { soundOf } from './voice.js';
+import { canUseServerSpeech, hasDirectVoice, soundOf } from './voice.js';
+import { openExtension } from './bridge.js';
 import { h, api, icon, kept, toast } from './ui.js';
 import { t, locale } from '../frontend/src/i18n/index.js';
 import { guessLanguage, stretches, voiceName } from './spoken.js';
@@ -101,11 +102,17 @@ export class Aloud {
             this.sourceRow = h('label', { class: 'tts-control-group', title: t('tts.source'), hidden: true }, icon('cloud'), this.source);
             this.voice = h('select', { 'aria-label': t('tts.voice'), onchange: () => { this.storage.set(`voice.${this.source.value}.${this.language}`, this.voice.value); this.updateSpeedLimits(); this.again(); } });
 
+            this.speechHint = h('div', { class: 'tts-hint', hidden: true },
+                h('p', {}, t('tts.needExtensionOrEdge')),
+                h('button', { type: 'button', class: 'tts-hint-btn', onclick: () => openExtension() }, t('tts.installExtension'))
+            );
+
             this.panel = h('div', { class: 'aloud tts-player-card glass-panel', role: 'group', 'aria-label': t('tts.groupAria') },
                 h('div', { class: 'tts-row' }, this.prevBtn, this.nextBtn, this.stopBtn),
                 h('label', { class: 'tts-control-group', title: t('tts.speed') }, icon('gauge'), this.speed),
                 this.sourceRow,
-                h('label', { class: 'tts-control-group', title: t('tts.voice') }, icon('speaker'), this.voice));
+                h('label', { class: 'tts-control-group', title: t('tts.voice') }, icon('speaker'), this.voice),
+                this.speechHint);
 
             this.bindPanel(signal);
         }
@@ -177,7 +184,7 @@ export class Aloud {
     press() {
         if (this.state === 'idle') {
             const chosen = getSelection(), range = chosen.rangeCount && chosen.toString().trim() && this.reader.text.contains(chosen.anchorNode) && chosen.getRangeAt(0), block = range && this.reader.view.blockAt(range.startContainer.parentElement);
-            const place = block ? { index: this.reader.view.blocks.indexOf(block), char: letterAt(block, range.startContainer, range.startOffset) } : this.reader.place;
+            const place = block ? { index: this.reader.view.blocks.indexOf(block), char: letterAt(block, range.startContainer, range.startOffset) } : (this.reader.place || (this.reader.view.blocks.length ? { index: 0, char: 0 } : null));
             chosen.removeAllRanges();
             if (place) this.read(place);
         } else if (this.state === 'paused') {
@@ -249,7 +256,13 @@ export class Aloud {
         const chosen = [this.storage.get(`voice.${this.source.value}.${this.language}`, ''), groups[0]?.[1][0]?.value].find(value => list.some(voice => voice.value === value)) || '';
         this.voice.replaceChildren(...groups.map(([label, items]) => h('optgroup', { label }, items.map(voice => h('option', { value: voice.value, selected: voice.value === chosen }, title(voice))))));
         this.updateSpeedLimits();
+        this.updateSpeechHint();
         return chosen;
+    }
+
+    updateSpeechHint() {
+        if (!this.speechHint) return;
+        this.speechHint.hidden = this.customSpeech || this.source.value !== 'api' || !this.serverList.length || hasDirectVoice() || canUseServerSpeech();
     }
 
     async read(from) {
@@ -261,7 +274,13 @@ export class Aloud {
             const voice = this.voicesLoaded && this.voice.value ? this.voice.value : await this.loadVoices(from.index);
             if (signal.aborted) return;
             if (!voice) throw new Error(t('tts.noVoices'));
-            const engine = this.engine = this.source.value === 'api' && this.serverList.length ? this.speech.create(voice, signal) : new BrowserVoice(voice, signal);
+            const usesApi = this.source.value === 'api' && this.serverList.length > 0;
+            if (usesApi && !this.customSpeech && !hasDirectVoice() && !canUseServerSpeech()) {
+                this.updateSpeechHint();
+                this.setPanelOpen?.(true);
+                throw Object.assign(new Error(t('tts.needExtensionOrEdge')), { fatal: true });
+            }
+            const engine = this.engine = usesApi ? this.speech.create(voice, signal) : new BrowserVoice(voice, signal);
             const track = raw => {
                 const state = { done: false, failed: false, sound: raw };
                 const promise = Promise.resolve(raw).then(value => { state.done = true; return value; }, error => { state.done = true; state.failed = true; throw error; });
@@ -288,7 +307,7 @@ export class Aloud {
                     for (let tries = 0; tries < 3; tries += 1) {
                         try { await current.promise; break; }
                         catch (error) {
-                            if (signal.aborted || tries === 2) throw error;
+                            if (signal.aborted || error?.fatal || error?.status === 403 || error?.code === 'speech-admin-only' || tries === 2) throw error;
                             if (this.state !== 'paused') this.show('loading');
                             await new Promise(resolve => setTimeout(resolve, 400 * (tries + 1)));
                             if (signal.aborted) return;
@@ -313,7 +332,7 @@ export class Aloud {
         if (this.range && !this.reader.sees(this.range, this.at)) this.near = false;   // the reader has scrolled away from the word before
         this.at = place; this.range = range;
         if (this.element !== element) { this.markBlock(element, this.element); this.element = element; }
-        light('word', [range]);
+        if (this.reader.markWord) this.reader.markWord(range, element, place.char, word); else light('word', [range]);
         const seen = this.reader.sees(range, place);
         if (this.near && !seen) this.reader.follow(place); else this.near = seen;
     }
@@ -335,7 +354,7 @@ export class Aloud {
     stop() {
         this.run?.abort(); this.run = this.engine = null; this.restartOnResume = false;
         this.markBlock(null, this.element); this.element = null;
-        light('word');
+        if (this.reader.markWord) this.reader.markWord(null); else light('word');
         this.show('idle');
     }
 }

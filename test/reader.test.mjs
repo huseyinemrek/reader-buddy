@@ -353,6 +353,31 @@ test('it reads aloud from the place, marks each word, waits, goes on and follows
     assert.deepEqual(problems, []);
 });
 
+test('reading aloud highlights the spoken word on the original PDF page without opening its closed shadow root', { skip }, async t => {
+    const speech = { voices: async () => [{ name: 'en-US-AvaNeural', locale: 'en-US' }], say: async text => { const words = [...text.matchAll(/\S+/gu)].map((word, i) => [word.index, i * 60]); return { audio: silence(words.length * 60 + 80), words }; } };
+    const { page, add, read, click, settled, problems } = await openSite(t, 1000, { speech }), book = await add('orig.pdf', makePdf(PAGES));
+    await read(book);
+    await click('Ayarlar'); await page.evaluate(() => { const views = document.querySelector('.pdf-view-setting select'); views.value = 'original'; views.dispatchEvent(new Event('change')); }); await page.keyboard.press('Escape');
+    // Reload directly into Original PDF mode and start Read Aloud without scrolling first.
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('.desk[data-show="original"]') && !document.querySelector('.waiting'));
+    await page.waitForSelector('.page-words');
+    await click('Sesli Oku');
+    await page.waitForFunction(() => {
+        const set = CSS.highlights.get('word');
+        if (!set || set.size < 2) return false;
+        const sheet = document.querySelector('.printed')?.getBoundingClientRect();
+        return [...set].some(range => {
+            const rect = range.getBoundingClientRect();
+            return sheet && rect.width > 0 && rect.height > 0 && rect.left >= sheet.left - 1 && rect.right <= sheet.right + 1 && rect.top >= sheet.top - 1 && rect.bottom <= sheet.bottom + 1;
+        });
+    }, { timeout: 6000 });
+    assert.equal(await page.$eval('.page-words', host => host.textContent + (host.shadowRoot ? 'open' : '')), '', 'closed shadow root stays closed');
+    await click('Sesli okumayı bitir');
+    assert.equal(await page.evaluate(() => CSS.highlights.has('word')), false);
+    assert.deepEqual(problems, []);
+});
+
 test('a dragged book stays in its place while the hand holds still', { skip }, async t => {
     const { page, add, site } = await openSite(t);
     for (let i = 1; i <= 14; i += 1) await add(`Book ${i}.pdf`, makePdf([[[`${i}`, 60, 500]]]));

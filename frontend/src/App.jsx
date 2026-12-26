@@ -1,5 +1,5 @@
 // Application shell: auth gate, History router, shared reader-core bridge, Chat lifecycle, and global upload queue.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectBridge } from '../../reader-core/bridge.js';
 import { useAuth } from './hooks/useAuth.js';
 import { useLocale } from './hooks/useLocale.js';
@@ -8,6 +8,7 @@ import { useUploadQueue } from './hooks/useUploadQueue.js';
 import { SignInOverlay } from './components/auth/SignInOverlay.jsx';
 import { ChatDrawer } from './components/chat/ChatDrawer.jsx';
 import { attachModelMenu } from './components/chat/ModelMenu.jsx';
+import { ExtensionDialog } from './components/layout/ExtensionDialog.jsx';
 import { UploadQueue } from './components/library/UploadQueue.jsx';
 import { AdminPage } from './pages/AdminPage.jsx';
 import { CallsPage } from './pages/CallsPage.jsx';
@@ -22,6 +23,7 @@ import { TermsPage } from './pages/TermsPage.jsx';
 export function App() {
     useLocale();
     const { route, go } = useRoute();
+    const [extensionOpen, setExtensionOpen] = useState(false);
     const readerRef = useRef(null);
     const chatRef = useRef(null);
     const sessionRef = useRef(null);
@@ -68,6 +70,7 @@ export function App() {
         connectBridge({
             go,
             openPlace,
+            openExtension: () => setExtensionOpen(true),
             who: () => sessionRef.current || {},
             uploadFiles: files => addFilesRef.current(files),
             attachModelMenu,
@@ -143,6 +146,7 @@ export function App() {
                 onRetry={uploads.retry}
                 onDismiss={uploads.dismiss}
             />
+            {extensionOpen && <ExtensionDialog onClose={() => setExtensionOpen(false)} />}
         </>
     );
 }

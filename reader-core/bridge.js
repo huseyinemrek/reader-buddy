@@ -2,6 +2,7 @@
 let handlers = {
     go: path => { history.pushState(null, '', path); dispatchEvent(new PopStateEvent('popstate')); },
     openPlace: () => {},
+    openExtension: () => {},
     who: () => ({}),
     chat: null,
     uploadFiles: () => {},
@@ -14,6 +15,7 @@ export function connectBridge(next) {
 
 export const go = path => handlers.go(path);
 export const openPlace = target => handlers.openPlace(target);
+export const openExtension = () => handlers.openExtension();
 export const who = () => handlers.who();
 export const uploadFiles = files => handlers.uploadFiles(files);
 export const attachModelMenu = (select, options) => handlers.attachModelMenu?.(select, options);

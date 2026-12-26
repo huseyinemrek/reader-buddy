@@ -275,6 +275,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `player.js` Page read-aloud controller: reuses web/aloud.js & web/spoken.js inside a Shadow DOM toolbar without touching host DOM.
 - `speech-bridge.js` Port bridge from host page (player.js) to the extension's offscreen audio page (speech.js).
 - `speech.js` Offscreen audio engine (speech.html): plays the voices outside the host page's CSP.
+- `watcher.js` Continuous DOM and SPA watcher for dynamic pages: live-updating boxes, streaming feeds/chats, infinite scroll, and route changes.
 - `words.js` Pure dictionary lookup for extension contexts (including Service Worker where document is absent).
 
 ## worker/

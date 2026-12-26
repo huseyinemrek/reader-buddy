@@ -65,7 +65,9 @@ export class BookView {
     here() {
         if (!this.blocks.length) return null;
         if (this.arrived?.at === this.at()) return this.arrived.place;   // not moved since: no drift to the start of a line
-        const box = this.screen.getBoundingClientRect(), inView = (rect, part) => part ? this.partInView(part, rect, box) : this.paged ? rect.right > box.left + 2 && rect.width > 0 : rect.bottom > box.top + 14;
+        const box = this.screen.getBoundingClientRect();
+        if (!box.width && !box.height) return this.arrived?.place || { index: 0, block: keyOf(this.blocks[0]), char: 0 };
+        const inView = (rect, part) => part ? this.partInView(part, rect, box) : this.paged ? rect.right > box.left + 2 && rect.width > 0 : rect.bottom > box.top + 14;
         const [from, to] = this.single && this.range || [0, this.blocks.length], index = firstWhere(to, i => inView(this.blocks[i].getBoundingClientRect(), this.partOf(this.blocks[i])), from), element = this.blocks[index], part = this.partOf(element), length = element.textContent.length;
         return { index, block: keyOf(element), char: length ? firstWhere(length, i => inView(rangeOf(element, i).getBoundingClientRect(), part)) : 0 };
     }

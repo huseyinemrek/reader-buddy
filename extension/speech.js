@@ -2,7 +2,7 @@
 import { edgeSound, fetchDirectVoices } from './core/edge-speech.js';
 import { t } from './words.js';
 
-const MAX_PREFETCH = 4;
+const MAX_PREFETCH = 8;
 let voiceList = null;
 
 async function connected() {
@@ -58,7 +58,7 @@ chrome.runtime.onConnect.addListener(port => {
         }
         const controller = new AbortController();
         const entry = { controller, promise: synthesize(text, voice, controller.signal) };
-        entry.promise.catch(() => {});
+        entry.promise.catch(() => { if (cache.get(key) === entry) cache.delete(key); });
         cache.set(key, entry);
         return entry;
     }
@@ -120,7 +120,10 @@ chrome.runtime.onConnect.addListener(port => {
     port.onMessage.addListener(message => {
         const { op, id } = message;
         if (op === 'voices') voices().then(list => send({ op, id, list }), error => send({ op, id, error: error.message }));
-        else if (op === 'prepare') prefetch(message.key, message.text, message.voice);
+        else if (op === 'prepare') {
+            const entry = prefetch(message.key, message.text, message.voice);
+            if (id != null) entry.promise.then(() => send({ op: 'prepared', id }), error => send({ op: 'prepared', id, error: String(error?.message || error) }));
+        }
         else if (op === 'say') void play(message);
         else if (op === 'speed' && current?.player) current.player.playbackRate = message.speed;
         else if (op === 'pause' && current) { current.paused = true; current.player?.pause(); }

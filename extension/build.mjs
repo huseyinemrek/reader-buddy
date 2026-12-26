@@ -24,6 +24,7 @@ const SHARED_FILES = SHARED_SOURCES.flatMap(({ from, files, names = files, to = 
 // Rewrites monorepo-relative imports so bundled modules resolve cleanly inside flat extension/core/.
 const CORE_IMPORT_REWRITES = {
     'aloud.js': [['../frontend/src/i18n/index.js', './i18n.js']],
+    'voice.js': [['../frontend/src/i18n/index.js', './i18n.js']],
     'edge-speech.js': [['../frontend/src/i18n/index.js', '../words.js']],
     'ui.js': [['../frontend/src/services/api.js', './api.js']],
     'i18n.js': [['../services/api.js', './api.js']],

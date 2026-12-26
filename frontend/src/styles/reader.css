@@ -763,6 +763,34 @@ button.close-tts-btn:hover:not(:disabled) { color: #ff5252; }
 .tts-control-group select optgroup { background: #181818; color: var(--ui-accent); }
 .tts-control-group select option { background: #181818; color: #fff; }
 
+.tts-hint {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--ui-border);
+    color: var(--ui-text);
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+.tts-hint[hidden] { display: none; }
+.tts-hint p { margin: 0; }
+button.tts-hint-btn {
+    align-self: flex-start;
+    padding: 5px 11px;
+    min-height: 30px;
+    border-radius: 16px;
+    border: 1px solid var(--ui-accent);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--ui-accent);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+button.tts-hint-btn:hover { background: var(--ui-accent); color: #111; }
+
 /* --- Centered dark petrol-green modals (Bookmark, Page Jump, Notes, Confirm) --- */
 dialog.reader-modal {
     position: fixed;

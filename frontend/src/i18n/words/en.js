@@ -241,7 +241,9 @@ const en = {
         noAudio: 'Couldn’t get the audio.',
         voices: 'Couldn’t get the TTS API’s voices.',
         noVoices: 'No voices available.',
-        stoppedWithError: 'Reading aloud stopped. {error}'
+        stoppedWithError: 'Reading aloud stopped. {error}',
+        needExtensionOrEdge: 'Server-side speech streaming is only enabled for the admin account. To listen with Edge voices, install the browser extension or use Microsoft Edge.',
+        installExtension: 'Get extension'
     },
     notes: {
         title: 'Book notes',
@@ -998,6 +1000,7 @@ const en = {
         sessionExpired: 'Your session has expired. Please sign in again.',
         authRequired: 'You need to sign in.',
         ttsSilent: 'The TTS API did not answer.',
+        speechAdminOnly: 'Server-side speech streaming is only enabled for the admin account. To listen with Edge voices, install the browser extension or use Microsoft Edge.',
         requestCancelled: 'The request was cancelled.',
         daysOne: '1 day',
         hoursOne: '1 hour',
@@ -1392,6 +1395,8 @@ const en = {
     },
     extensionUi: {
         actionTitle: 'Read aloud',
+        liveWatch: 'Live watch (auto-read changing text)',
+        liveWatchActive: 'Live watch active (waiting for new text)',
         contextMenu: 'Read aloud from selection',
         cannotRead: 'Cannot read this page aloud: {error}',
         optionsTitle: 'Ink Reader Read Aloud — Options',

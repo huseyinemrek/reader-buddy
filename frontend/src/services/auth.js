@@ -76,11 +76,11 @@ export async function loadFirebase() {
     }
 }
 
-let assetSession = { uid: null, expiresAt: 0, timer: 0, pending: null };
+let assetSession = { uid: null, expiresAt: 0, admin: false, timer: 0, pending: null };
 
 async function ensureAssetSession(user) {
-    if (!user) return false;
-    if (assetSession.uid === user.uid && Date.now() < assetSession.expiresAt - REFRESH_MARGIN_MS) return true;
+    if (!user) return { ok: false, admin: false };
+    if (assetSession.uid === user.uid && Date.now() < assetSession.expiresAt - REFRESH_MARGIN_MS) return { ok: true, admin: assetSession.admin };
     if (assetSession.uid === user.uid && assetSession.pending) return assetSession.pending;
     clearTimeout(assetSession.timer);
     const request = (async () => {
@@ -89,23 +89,23 @@ async function ensureAssetSession(user) {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}`, 'X-Language': getLanguage() }
         });
-        if (!response.ok) return false;
-        const { expiresAt } = await response.json();
-        assetSession = { uid: user.uid, expiresAt, timer: 0, pending: null };
+        if (!response.ok) return { ok: false, admin: false };
+        const { expiresAt, admin = false } = await response.json();
+        assetSession = { uid: user.uid, expiresAt, admin: Boolean(admin), timer: 0, pending: null };
         const wait = Math.max(60_000, expiresAt - Date.now() - REFRESH_MARGIN_MS);
         assetSession.timer = setTimeout(() => { void ensureAssetSession(user); }, wait);
-        return true;
+        return { ok: true, admin: Boolean(admin) };
     })().catch(() => {
         if (assetSession.pending === request) assetSession.pending = null;
-        return false;
+        return { ok: false, admin: false };
     });
-    assetSession = { uid: user.uid, expiresAt: 0, timer: 0, pending: request };
+    assetSession = { uid: user.uid, expiresAt: 0, admin: false, timer: 0, pending: request };
     return request;
 }
 
 function clearAssetSession() {
     clearTimeout(assetSession.timer);
-    assetSession = { uid: null, expiresAt: 0, timer: 0, pending: null };
+    assetSession = { uid: null, expiresAt: 0, admin: false, timer: 0, pending: null };
     fetch('/api/auth/asset-session', { method: 'DELETE' }).catch(() => {});
 }
 
@@ -114,7 +114,7 @@ export async function startAuth({ onReady, onSignedOut, onDisabled }) {
     const runtime = await loadRuntime().catch(() => ({ authEnabled: false }));
     if (!runtime.authEnabled) {
         setAuth({ token: null });
-        onReady?.({ uid: 'local', email: null, authEnabled: false });
+        onReady?.({ uid: 'local', email: null, authEnabled: false, admin: true });
         return { enabled: false, signOut: async () => {} };
     }
     const firebase = await loadFirebase();
@@ -132,8 +132,8 @@ export async function startAuth({ onReady, onSignedOut, onDisabled }) {
     const unsubscribe = firebase.sdk.onAuthStateChanged(firebase.auth, async user => {
         current = user;
         if (user) {
-            await ensureAssetSession(user);
-            onReady?.({ uid: user.uid, email: user.email || null, authEnabled: true, user });
+            const { admin } = await ensureAssetSession(user);
+            onReady?.({ uid: user.uid, email: user.email || null, authEnabled: true, admin, user });
         } else {
             clearAssetSession();
             onSignedOut?.({ firebase });

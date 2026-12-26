@@ -208,6 +208,56 @@ test('letters that are drawn as shapes over unseen words are those words, and a 
     assert.deepEqual(page.regions.filter(({ label }) => label === 'image').map(({ box }) => box), [[100, 400, 400, 700]]);
 });
 
+test('framed or row-shaded code stays text while small circle-and-arrow or box-and-connector diagrams stay pictures', async () => {
+    const makeLine = (text, x0, y0, x1 = x0 + 200) => ({ text, size: 20, box: [x0, y0, x1, y0 + 20], words: [{ text, size: 20, box: [x0, y0, x1, y0 + 20] }] });
+    // 1) Multi-segment framed code box + shaded row bands (10 strokes on perimeter + full-width filled row bands)
+    const codeLines = ['#include <unistd.h>', 'int pipe(int *fd);', 'return 0;'].map((t, i) => makeLine(t, 110, 110 + 28 * i, 460));
+    const frameBorder = [
+        [100, 100, 500, 102], [100, 200, 500, 202],
+        [100, 100, 102, 134], [100, 134, 102, 168], [100, 168, 102, 202],
+        [498, 100, 500, 134], [498, 134, 500, 168], [498, 168, 500, 202],
+        Object.assign([100, 102, 500, 134], { filled: true }),
+        Object.assign([100, 134, 500, 168], { filled: true }),
+        Object.assign([100, 168, 500, 200], { filled: true })
+    ];
+    // 2) Small circle-and-arrow diagram (only 3 strokes, 2 labels, curved circles + arrow)
+    const circleLines = [makeLine('P1', 120, 340, 150), makeLine('P2', 330, 340, 360), makeLine('send', 220, 315, 260)];
+    const circleDiagram = [
+        Object.assign([100, 310, 180, 390], { shaped: true }),
+        Object.assign([310, 310, 390, 390], { shaped: true }),
+        [180, 350, 310, 351]
+    ];
+    // 3) Straight boxes with straight connectors between them (no curves, but unclosed top gaps -> diagram, not table grid)
+    const boxLines = [makeLine('A', 120, 530, 140), makeLine('B', 270, 530, 290), makeLine('C', 420, 530, 440)];
+    const boxDiagram = [[100, 500, 180, 570], [180, 535, 250, 536], [250, 500, 330, 570], [330, 535, 400, 536], [400, 500, 480, 570]];
+    const page = { width: 800, height: 1000, lines: [...codeLines, ...circleLines, ...boxLines], painted: { images: [], strokes: [...frameBorder, ...circleDiagram, ...boxDiagram] } };
+    findRegions([page]);
+    const images = page.regions.filter(({ label }) => label === 'image');
+    const grids = page.regions.filter(({ label }) => label === 'grid');
+    assert.equal(grids.length, 0, 'diagrams must not turn into tables');
+    assert.equal(images.length, 2, 'both small diagrams stay pictures while framed code stays text');
+    assert.ok(page.regions.some(({ label, lines }) => label === 'text' && lines?.some(({ text }) => text.includes('#include'))));
+
+    // End-to-end PDF with pdf-lib: two circles + diagonal arrow must stay a figure, framed code beside it must stay text
+    const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Courier), p = pdf.addPage([500, 600]);
+    p.drawCircle({ x: 100, y: 450, size: 28, borderWidth: 1 });
+    p.drawCircle({ x: 240, y: 450, size: 28, borderWidth: 1 });
+    p.drawLine({ start: { x: 128, y: 450 }, end: { x: 212, y: 450 }, thickness: 1 });
+    p.drawLine({ start: { x: 204, y: 455 }, end: { x: 212, y: 450 }, thickness: 1 });
+    p.drawText('P1', { x: 92, y: 446, size: 11, font });
+    p.drawText('P2', { x: 232, y: 446, size: 11, font });
+    p.drawText('send', { x: 155, y: 458, size: 10, font });
+    // Framed code built from separate edge segments
+    for (const [x1, y1, x2, y2] of [[60, 300, 400, 300], [60, 220, 400, 220], [60, 300, 60, 260], [60, 260, 60, 220], [400, 300, 400, 260], [400, 260, 400, 220]]) p.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 1 });
+    p.drawText('#include <unistd.h>', { x: 70, y: 278, size: 11, font });
+    p.drawText('int pipe(int *fd);', { x: 70, y: 258, size: 11, font });
+    p.drawText('return 0;', { x: 70, y: 238, size: 11, font });
+    const { document: { blocks } } = await convertPdf(await pdf.save(), { figures: false });
+    assert.equal(blocks.filter(({ type }) => type === 'figure').length, 1);
+    assert.equal(blocks.filter(({ type }) => type === 'table').length, 0);
+    assert.ok(blocks.some(block => block.type === 'code' && text(block).includes('int pipe(int *fd);')));
+});
+
 test('numbered notes with a hanging margin stay whole, and the next number begins the next note', () => {
     const line = (text, x0, y0, second) => ({ text, size: 20, box: [x0, y0, x0 + 600 - (x0 - 100), y0 + 20], words: text.split(' ').map((word, i) => ({ text: word, size: 20, box: [i ? second + 60 * (i - 1) : x0, y0, (i ? second + 60 * (i - 1) : x0) + 50, y0 + 20] })) });
     const page = { width: 800, height: 1000, painted: { images: [], strokes: [] }, lines: [line('3 See the long book that he wrote', 100, 100, 130), line('and what it says of the matter', 130, 124, 190), line('4 See the other book as well now', 100, 148, 130), line('5 And this one', 100, 172, 130)] };

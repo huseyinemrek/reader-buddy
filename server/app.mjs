@@ -120,7 +120,7 @@ export function createApp({
     expressApp.route('/api/auth/asset-session')
         .post(handle(req => {
             const { cookie, expiresAt } = auth.issueAssetCookie(req.user.uid, req);
-            return { noStore: true, cookie, json: { expiresAt } };
+            return { noStore: true, cookie, json: { expiresAt, admin: auth.isAdmin(req.user) } };
         }))
         .all(methodNotAllowed);
 
@@ -143,7 +143,7 @@ export function createApp({
     expressApp.use(createChatsRouter({ controller: createChatsController(), limits }));
     expressApp.use(createWikiRouter({ controller: createWikiController() }));
     expressApp.use(createMapRouter({ controller: createMapController(), limits }));
-    expressApp.use(createSpeechRouter({ controller: createSpeechController(speech), limits }));
+    expressApp.use(createSpeechRouter({ controller: createSpeechController(speech), limits, auth }));
     expressApp.use(createCallsRouter({ controller: createCallsController(), limits }));
     expressApp.use(createFilesRouter({ controller: createFilesController() }));
     expressApp.use(createVaultRouter({ controller: createVaultController(), limits }));

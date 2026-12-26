@@ -18,10 +18,10 @@ export function useAuth({ onSignedOut } = {}) {
             onSignedOutRef.current?.();
         };
         startAuth({
-            onReady: ({ email, authEnabled }) => {
+            onReady: ({ email, authEnabled, admin }) => {
                 if (!alive) return;
                 setSignedOutState(null);
-                setSession({ email, signOut: authEnabled ? () => authHandle?.signOut() : null });
+                setSession({ email, authEnabled: Boolean(authEnabled), admin: Boolean(admin), signOut: authEnabled ? () => authHandle?.signOut() : null });
             },
             onSignedOut: handleSignedOut,
             onDisabled: errorMessage => handleSignedOut({ firebase: null, errorMessage })

@@ -373,6 +373,53 @@ test('Google-authenticated Firebase ID tokens work for API and admin email acces
     assert.equal(me.json.email, 'google-admin@example.com');
 });
 
+test('server-side /api/speech streaming is restricted to admins in auth mode while voices and local mode remain open', async t => {
+    const speech = {
+        voices: async () => [{ name: 'tr-TR-AhmetNeural', locale: 'tr-TR' }],
+        say: async text => ({ audio: Buffer.from(`mp3:${text}`).toString('base64'), words: [[0, 0]] })
+    };
+    const { call } = await startServer(t, {
+        env: {},
+        speech,
+        auth: {
+            projectId: PROJECT_ID,
+            firebaseConfig: { configured: true, projectId: PROJECT_ID, apiKey: 'test-api-key', authDomain: `${PROJECT_ID}.firebaseapp.com`, messagingSenderId: '', appId: '' },
+            certs: CERTS,
+            adminUids: ['uid-admin']
+        }
+    });
+    const admin = signToken({ sub: 'uid-admin', email: 'admin@example.com' });
+    const reader = signToken({ sub: 'uid-reader', email: 'reader@example.com' });
+
+    // Asset session tells the client whether the signed-in reader is an admin.
+    assert.equal((await call('POST', '/auth/asset-session', undefined, bearer(admin))).json.admin, true);
+    assert.equal((await call('POST', '/auth/asset-session', undefined, bearer(reader))).json.admin, false);
+
+    // Voice list stays available to non-admin users (for Edge and extension direct speech).
+    const voices = await call('GET', '/speech/voices', undefined, bearer(reader));
+    assert.equal(voices.status, 200);
+    assert.equal(voices.json[0].name, 'tr-TR-AhmetNeural');
+
+    // Non-admin server-side streaming is refused with guidance to install the extension or use Edge.
+    const deniedTr = await call('POST', '/speech', { text: 'Merhaba', voice: 'tr-TR-AhmetNeural' }, bearer(reader, { 'X-Language': 'tr' }));
+    assert.equal(deniedTr.status, 403);
+    assert.equal(deniedTr.json.code, 'speech-admin-only');
+    assert.match(deniedTr.json.error, /eklenti.*Edge/iu);
+    const deniedEn = await call('POST', '/speech', { text: 'Hello', voice: 'tr-TR-AhmetNeural' }, bearer(reader, { 'X-Language': 'en' }));
+    assert.equal(deniedEn.status, 403);
+    assert.match(deniedEn.json.error, /extension.*Microsoft Edge/iu);
+
+    // Admin can still stream speech through the server.
+    const allowed = await call('POST', '/speech', { text: 'Merhaba', voice: 'tr-TR-AhmetNeural' }, bearer(admin));
+    assert.equal(allowed.status, 200);
+    assert.equal(Buffer.from(allowed.json.audio, 'base64').toString('utf8'), 'mp3:Merhaba');
+
+    // Local single-user mode (auth disabled) keeps /api/speech open.
+    const local = await startServer(t, { speech });
+    const localRes = await local.call('POST', '/speech', { text: 'Yerel', voice: 'tr-TR-AhmetNeural' });
+    assert.equal(localRes.status, 200);
+});
+
 test('signInWithGoogle configures select_account popup and authErrorMessage localizes popup errors', async t => {
     t.after(() => setLanguage('tr'));
     const calls = [];

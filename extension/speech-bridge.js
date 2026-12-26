@@ -19,7 +19,7 @@ export function createSpeechBridge() {
             const port = chrome.runtime.connect({ name: 'reader-speech' });
             open = port;
             port.onMessage.addListener(msg => {
-                if (msg.op === 'voices') {
+                if (msg.op === 'voices' || msg.op === 'prepared') {
                     const h = pending.get(msg.id);
                     pending.delete(msg.id);
                     if (msg.error) h?.reject(new Error(msg.error));
@@ -51,10 +51,20 @@ export function createSpeechBridge() {
             return {
                 prepare(text) {
                     const key = `${voice}\n${text}`;
-                    if (channel) send({ op: 'prepare', key, text, voice });
-                    return { key, text };
+                    const id = nextId++;
+                    return new Promise((resolve, reject) => {
+                        if (signal.aborted) return reject(signal.reason || new DOMException(t('tts.stopped'), 'AbortError'));
+                        const onAbort = () => { pending.delete(id); reject(signal.reason || new DOMException(t('tts.stopped'), 'AbortError')); };
+                        signal.addEventListener('abort', onAbort, { once: true });
+                        pending.set(id, {
+                            resolve: () => { signal.removeEventListener('abort', onAbort); resolve({ key, text }); },
+                            reject: err => { signal.removeEventListener('abort', onAbort); reject(err); }
+                        });
+                        send({ op: 'prepare', id, key, text, voice });
+                    });
                 },
-                say({ key, text }, { onword, speed }) {
+                async say(prepared, { onword, speed }) {
+                    const { key, text } = await prepared;
                     return new Promise((resolve, reject) => {
                         if (signal.aborted) return resolve();
                         const id = nextId++;

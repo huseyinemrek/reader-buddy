@@ -35,7 +35,7 @@ test('buildExtensionZipAsync builds an installable zip in memory without creatin
 
     const archive = openZip(bytes);
     for (const file of [
-        'manifest.json', 'rules.json', 'background.js', 'content.js', 'player.js', 'speech-bridge.js',
+        'manifest.json', 'rules.json', 'background.js', 'content.js', 'player.js', 'watcher.js', 'speech-bridge.js',
         'article.js', 'pdf-page.js', 'pdf-blocks.js', 'speech.html', 'speech.js',
         'account.js', 'options.html', 'options.js', 'highlight.css', 'words.js',
         'icons/16.png', 'icons/32.png', 'icons/48.png', 'icons/128.png',
@@ -205,6 +205,225 @@ test('extension extracts main article, highlights words, steps paragraphs and fo
     assert.equal(await page.evaluate(() => document.querySelector('reader-speech')), null);
     assert.equal(await page.evaluate(() => CSS.highlights.has('word')), false);
     assert.deepEqual(problems, []);
+});
+
+test('extension actively watches dynamic HTML pages: in-place updates, innerHTML re-renders, streaming chat feeds, and SPA/scroll URL changes', { skip }, async t => {
+    const html = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Canlı Dinamik Test</title>
+<style>body{margin:0;font:16px/1.6 sans-serif}main{max-width:720px;margin:20px auto}.chat{height:160px;overflow-y:auto;border:1px solid #ccc;padding:8px}</style>
+</head><body>
+<div id="clock">12:00:00</div>
+<main id="stage">
+  <article id="story">
+    <h1>Canlı Yayın Özeti</h1>
+    <p id="live">Birinci duyuru: sistem hazır durumda.</p>
+    <p id="static-note">Bu sabit açıklama metni değişmediği sürece tekrar okunmamalıdır.</p>
+    <div id="list"><p>Madde bir zaten okundu.</p><p>Madde iki zaten okundu.</p></div>
+  </article>
+</main>
+<aside>
+  <div id="chat" class="chat" role="log">
+    <live-chat-msg>Ali: Yayın başladı!</live-chat-msg>
+    <live-chat-msg>Ece: Hoş geldiniz!</live-chat-msg>
+  </div>
+</aside>
+</body></html>`;
+
+    const archive = openZip(await buildExtensionZipAsync());
+    const server = http.createServer((req, res) => {
+        const urlPath = new URL(req.url, 'http://127.0.0.1').pathname;
+        if (urlPath === '/' || urlPath.startsWith('/chapter-')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); return; }
+        const zipEntry = urlPath.startsWith('/ext/') ? `reader-extension/${urlPath.slice('/ext/'.length)}` : null;
+        if (!zipEntry || !archive.has(zipEntry)) { res.writeHead(404); res.end(); return; }
+        const type = urlPath.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8';
+        res.writeHead(200, { 'Content-Type': type });
+        res.end(archive.read(zipEntry));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const browser = await puppeteer.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+    t.after(() => browser.close());
+
+    const page = await browser.newPage(), problems = [];
+    page.on('pageerror', err => problems.push(String(err)));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+
+    const audioData = silence(80);
+    await page.evaluate(async audioB64 => {
+        const { createPlayer } = await import('/ext/player.js');
+        const spoken = window.__spoken = [];
+        const mem = { 'voice.liveWatch': true };
+        const storage = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; } };
+        const speech = {
+            voices: async () => [{ name: 'tr-TR-AhmetNeural', locale: 'tr-TR' }],
+            create: (_voice, signal) => ({
+                prepare: async text => text,
+                async say(prepared, { onword }) {
+                    const text = await prepared;
+                    spoken.push(text.trim());
+                    onword(0);
+                    await new Promise(resolve => {
+                        const timer = setTimeout(resolve, 60);
+                        signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+                    });
+                },
+                pause() {}, resume() {}, setSpeed() { return true; }
+            })
+        };
+        // Fast numeric clock ticking every 80ms must never interrupt speech.
+        let ticks = 0;
+        window.__clock = setInterval(() => { document.getElementById('clock').textContent = `12:00:${String(++ticks).padStart(2, '0')}`; }, 80);
+        window.runExt = createPlayer({ storage, speech, idleMs: 400, debounceMs: 60 });
+        await window.runExt('toggle');
+    }, audioData);
+
+    // Wait for initial article read to settle.
+    await page.waitForFunction(() => window.__spoken.some(s => s.includes('Madde iki zaten okundu')));
+    const initialCount = await page.evaluate(() => window.__spoken.length);
+
+    // 1) In-place text replacement (shorter text) + returning back to original text on a later tick.
+    await page.evaluate(() => { document.getElementById('live').textContent = 'İkinci kısa duyuru.'; });
+    await page.waitForFunction(n => window.__spoken.length > n && window.__spoken.slice(n).some(s => s.includes('İkinci kısa duyuru')), {}, initialCount);
+    const afterUpdate1 = await page.evaluate(() => window.__spoken.slice());
+    assert.ok(!afterUpdate1.slice(initialCount).some(s => s.includes('sabit açıklama')), 'unchanged sibling text is never re-read');
+    assert.ok(!afterUpdate1.some(s => /12:00:\d\d/u.test(s)), 'numeric clock ticks are never spoken');
+
+    // Return to previous message after changing -> must be spoken again because it changed back.
+    const beforeReturn = afterUpdate1.length;
+    await page.evaluate(() => { document.getElementById('live').textContent = 'Birinci duyuru: sistem hazır durumda.'; });
+    await page.waitForFunction(n => window.__spoken.length > n && window.__spoken.slice(n).some(s => s.includes('Birinci duyuru')), {}, beforeReturn);
+
+    // 2) innerHTML list re-render with 2 unchanged items + 1 new item -> only the new item is spoken.
+    const beforeRerender = await page.evaluate(() => window.__spoken.length);
+    await page.evaluate(() => {
+        document.getElementById('list').innerHTML = '<p>Madde bir zaten okundu.</p><p>Madde iki zaten okundu.</p><p>Üçüncü yeni madde eklendi.</p>';
+    });
+    await page.waitForFunction(n => window.__spoken.length > n && window.__spoken.slice(n).some(s => s.includes('Üçüncü yeni madde')), {}, beforeRerender);
+    const rerenderSpoken = await page.evaluate(n => window.__spoken.slice(n), beforeRerender);
+    assert.ok(!rerenderSpoken.some(s => s.includes('Madde bir') || s.includes('Madde iki')), 'unchanged re-rendered siblings are deduplicated');
+
+    // 3) Scroll-driven URL change (replaceState) + appended new section -> continues without restarting.
+    const beforeScroll = await page.evaluate(() => window.__spoken.length);
+    await page.evaluate(() => {
+        history.replaceState(null, '', '/chapter-2');
+        const p = document.createElement('p');
+        p.textContent = 'İkinci bölüm aşağı kaydırınca yüklendi.';
+        document.getElementById('story').append(p);
+    });
+    await page.waitForFunction(n => window.__spoken.length > n && window.__spoken.slice(n).some(s => s.includes('İkinci bölüm aşağı kaydırınca')), {}, beforeScroll);
+
+    // 4) Full SPA route swap (pushState + replacing <article>) -> resets and reads new view cleanly.
+    const beforeSpa = await page.evaluate(() => window.__spoken.length);
+    await page.evaluate(() => {
+        history.pushState(null, '', '/chapter-3');
+        document.getElementById('stage').innerHTML = '<article><h1>Üçüncü Bölüm</h1><p>Yeni SPA sayfasının gövde metni burada başlar ve yeterince uzundur.</p></article>';
+    });
+    await page.waitForFunction(n => window.__spoken.length > n && window.__spoken.slice(n).some(s => s.includes('Yeni SPA sayfasının')), {}, beforeSpa);
+
+    // 5) Streaming chat feed (Twitch / YouTube style custom elements, short messages, top pruning):
+    // Select one chat message and start reading -> locks onto #chat feed and reads incoming messages.
+    await page.evaluate(() => {
+        window.runExt('stop');
+        window.__spoken.length = 0;
+        const firstMsg = document.querySelector('#chat live-chat-msg');
+        const range = document.createRange();
+        range.selectNodeContents(firstMsg);
+        const sel = getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return window.runExt('start');
+    });
+    await page.waitForFunction(() => window.__spoken.some(s => s.includes('Hoş geldiniz')));
+    const beforeChat = await page.evaluate(() => window.__spoken.length);
+    await page.evaluate(() => {
+        const chat = document.getElementById('chat');
+        chat.firstElementChild.remove(); // simulate Twitch/YouTube scrollback pruning
+        const m1 = document.createElement('live-chat-msg'); m1.textContent = 'Mert: Harika hamle!';
+        const m2 = document.createElement('live-chat-msg'); m2.textContent = 'Can: GG!';
+        chat.append(m1, m2);
+    });
+    await page.waitForFunction(n => window.__spoken.length > n && window.__spoken.slice(n).join(' ').includes('Can: GG!'), {}, beforeChat);
+    const chatSpoken = await page.evaluate(n => window.__spoken.slice(n).join(' '), beforeChat);
+    assert.match(chatSpoken, /Mert: Harika hamle!/u);
+    assert.match(chatSpoken, /Can: GG!/u);
+
+    // Clean stop and verify live-watch button state & zero page errors.
+    const watchPressed = await page.evaluate(() => document.querySelector('reader-speech').shadowRoot.querySelector('.watch').getAttribute('aria-pressed'));
+    assert.equal(watchPressed, 'true');
+
+    // 6) Same-origin iframe live chat (YouTube #chatframe style): selecting inside an iframe observes & highlights inside that iframe.
+    await page.evaluate(() => {
+        window.runExt('stop');
+        window.__spoken.length = 0;
+        const iframe = document.createElement('iframe');
+        iframe.id = 'chatframe';
+        iframe.style.cssText = 'width:320px;height:180px;border:1px solid #999';
+        iframe.srcdoc = '<!doctype html><html><body><div id="items" role="log"><yt-msg>Zeynep: İframe sohbet başladı.</yt-msg><yt-msg>Emre: Selamlar!</yt-msg></div></body></html>';
+        document.body.append(iframe);
+    });
+    await page.waitForFunction(() => Boolean(document.getElementById('chatframe')?.contentDocument?.querySelector('yt-msg')));
+    await page.evaluate(() => {
+        const fDoc = document.getElementById('chatframe').contentDocument;
+        const msg = fDoc.querySelector('yt-msg');
+        const range = fDoc.createRange();
+        range.selectNodeContents(msg);
+        const sel = fDoc.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return window.runExt('start');
+    });
+    await page.waitForFunction(() => window.__spoken.some(s => s.includes('Selamlar')));
+    const beforeIframePush = await page.evaluate(() => window.__spoken.length);
+    await page.evaluate(() => {
+        const fDoc = document.getElementById('chatframe').contentDocument;
+        const m = fDoc.createElement('yt-msg');
+        m.textContent = 'Deniz: İframe yeni mesaj geldi!';
+        fDoc.getElementById('items').append(m);
+    });
+    await page.waitForFunction(n => window.__spoken.length > n && window.__spoken.slice(n).join(' ').includes('İframe yeni mesaj'), {}, beforeIframePush);
+    const iframeHasHighlight = await page.evaluate(() => document.getElementById('chatframe').contentWindow.CSS.highlights.has('word'));
+    assert.equal(iframeHasHighlight, true, 'word highlight renders inside same-origin iframe');
+
+    await page.evaluate(() => { clearInterval(window.__clock); window.runExt('stop'); });
+    assert.equal(await page.evaluate(() => document.querySelector('reader-speech')), null);
+    assert.deepEqual(problems, []);
+});
+
+test('speech-bridge tracks AHEAD=4 prepare promises cleanly and speech.js cache accommodates parallel prefetches', async t => {
+    const tmp = unpack(t, await buildExtensionZipAsync());
+    const speechSrc = fs.readFileSync(path.join(tmp, 'speech.js'), 'utf8');
+    const maxPrefetch = Number(/const MAX_PREFETCH = (\d+)/u.exec(speechSrc)?.[1]);
+    assert.ok(maxPrefetch >= 6, `MAX_PREFETCH (${maxPrefetch}) must exceed AHEAD + 1 so stretch #1 is not evicted before playback`);
+
+    // Mock chrome.runtime to verify speech-bridge prepare() returns a Promise resolved by { op: 'prepared' } and rejects cleanly on error.
+    const prevChrome = globalThis.chrome;
+    t.after(() => { globalThis.chrome = prevChrome; });
+    const sent = [], listeners = [];
+    globalThis.chrome = {
+        runtime: {
+            sendMessage: async () => ({ ok: true }),
+            connect: () => ({
+                postMessage: msg => {
+                    sent.push(msg);
+                    if (msg.op === 'prepare') {
+                        queueMicrotask(() => {
+                            const fail = msg.text === 'FAIL';
+                            for (const fn of listeners) fn({ op: 'prepared', id: msg.id, ...(fail ? { error: 'transient' } : {}) });
+                        });
+                    }
+                },
+                onMessage: { addListener: fn => listeners.push(fn) },
+                onDisconnect: { addListener: () => {} }
+            })
+        }
+    };
+    const { createSpeechBridge } = await import(pathToFileURL(path.join(tmp, 'speech-bridge.js')).href);
+    const bridge = createSpeechBridge();
+    const ac = new AbortController();
+    const engine = bridge.create('tr-TR-AhmetNeural', ac.signal);
+    const ok = await engine.prepare('Merhaba');
+    assert.deepEqual(ok, { key: 'tr-TR-AhmetNeural\nMerhaba', text: 'Merhaba' });
+    await assert.rejects(() => engine.prepare('FAIL'), /transient/u);
+    assert.equal(sent.filter(m => m.op === 'prepare').length, 2);
 });
 
 test('a page asks the extension for its voice, and the server once the extension fails', { skip }, async t => {

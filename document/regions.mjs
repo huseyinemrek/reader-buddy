@@ -9,6 +9,23 @@ const BULLET = /^(?:[•◦▪■●○‣–-]|\(?(?:\d{1,3}|\p{L})[.)])\s/u, L
 const box4 = ({ x0, y0, x1, y1 }) => [x0, y0, x1, y1], inside = (box, [x0, y0, x1, y1]) => { const x = (x0 + x1) / 2, y = (y0 + y1) / 2; return x > box[0] && x < box[2] && y > box[1] && y < box[3]; };
 const join = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 
+/** Whether a PDF.js DrawOPS path bends or runs askew (curves or diagonals, unlike table rules and frames). */
+function shapedPath(buf, matrix) {
+    if (!buf) return false;
+    const [a, b, c, d] = matrix;
+    let x = 0, y = 0, sx = 0, sy = 0;
+    const skew = (nx, ny) => { const dx = nx - x, dy = ny - y; return Math.abs(a * dx + c * dy) > 1 && Math.abs(b * dx + d * dy) > 1; };
+    for (let i = 0; i < buf.length;) {
+        const op = buf[i++];
+        if (op === 0) { x = sx = buf[i++]; y = sy = buf[i++]; }
+        else if (op === 1) { const nx = buf[i++], ny = buf[i++]; if (skew(nx, ny)) return true; x = nx; y = ny; }
+        else if (op === 2 || op === 3) return true;
+        else if (op === 4) { if (skew(sx, sy)) return true; x = sx; y = sy; }
+        else break;
+    }
+    return false;
+}
+
 /** Everything the page paints besides letters, in pixels of `viewport`: { images, strokes, unseen }; `unseen` when its letters are not painted, but only lie there to be found. */
 export async function paintedOn(page, viewport) {
     const { fnArray, argsArray } = await page.getOperatorList(), images = [], strokes = [], stack = [];
@@ -21,15 +38,37 @@ export async function paintedOn(page, viewport) {
         else if (operator === OPS.transform) matrix = multiply(matrix, args);
         else if (operator === OPS.paintFormXObjectBegin) { stack.push(matrix); if (args[0]) matrix = multiply(matrix, args[0]); }
         else if ([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject].includes(operator)) images.push(box4(apply(matrix, { x0: 0, y0: 0, x1: 1, y1: 1 })));
-        else if (operator === OPS.constructPath && args[0] !== OPS.endPath && args[2]) { const [x0, y0, x1, y1] = args[2], box = box4(apply(matrix, { x0, y0, x1, y1 })); if (box.every(Number.isFinite)) strokes.push(box); }
+        else if (operator === OPS.constructPath && args[0] !== OPS.endPath && args[2]) {
+            const [x0, y0, x1, y1] = args[2], box = box4(apply(matrix, { x0, y0, x1, y1 }));
+            if (box.every(Number.isFinite)) {
+                if (args[0] === OPS.fill || args[0] === OPS.eoFill) box.filled = true;
+                if (shapedPath(args[1]?.[0], matrix)) box.shaped = true;
+                strokes.push(box);
+            }
+        }
     });
     return { images, strokes, unseen: !seen };
 }
 
 const area = ([x0, y0, x1, y1]) => (x1 - x0) * (y1 - y0);
 const whole = (box, page) => area(box) > 0.8 * page.width * page.height;
-/** What a page draws besides its letters. Over words that are not painted the letters are drawn shapes: one that lies where a line is, is that line's. */
-const drawings = ({ painted, lines }) => ({ ...painted, strokes: painted.unseen ? painted.strokes.filter(stroke => !lines.some(({ box }) => inside(box, stroke) && area(stroke) <= area(box))) : painted.strokes });
+/** What a page draws besides its letters. Over words that are not painted the letters are drawn shapes: one that lies where a line is, or filled letter shapes on a text row, is that line's. */
+function drawings({ painted, lines }, body) {
+    if (!painted.unseen) return painted;
+    return {
+        ...painted,
+        strokes: painted.strokes.filter(stroke => {
+            if (lines.some(({ box }) => inside(box, stroke) && area(stroke) <= area(box))) return false;
+            if (!stroke.filled || !stroke.shaped) return true;
+            const high = stroke[3] - stroke[1], mid = (stroke[1] + stroke[3]) / 2;
+            const row = lines.filter(({ box }) => {
+                const lh = Math.max(box[3] - box[1], body);
+                return high <= 1.35 * lh && mid >= box[1] - 0.25 * lh && mid <= box[3] + 0.25 * lh && stroke[0] <= box[2] + body && stroke[2] >= box[0] - body;
+            });
+            return !(row.length && stroke[0] >= Math.min(...row.map(({ box }) => box[0])) - body && stroke[2] <= Math.max(...row.map(({ box }) => box[2])) + body);
+        })
+    };
+}
 /** Painted things that touch are one: a drawing, a frame or a table. */
 function clusters({ images, strokes }, em, page, paper) {
     const found = [];
@@ -53,7 +92,7 @@ export function findRegions(pages) {
     for (const page of pages) {
         const regions = [], free = new Set(page.lines);
         // A small mark drawn before a line, not written, is its bullet.
-        const painted = clusters(drawings(page), body, page, covered || page.painted.unseen).filter(({ box }) => {
+        const painted = clusters(drawings(page, body), body, page, covered || page.painted.unseen).filter(({ box }) => {
             const [x0, y0, x1, y1] = box, wide = x1 - x0, high = y1 - y0, line = !page.lines.some(line => inside(line.box, box)) && page.lines.find(({ box: at, rtl, turned }) => { const gap = rtl ? x0 - at[2] : at[0] - x1; return !turned && (y0 + y1) / 2 > at[1] && (y0 + y1) / 2 < at[3] && gap > 0 && gap < 1.5 * body; });
             if (!line || Math.max(wide, high) > 0.7 * body || Math.max(wide, high) > 2 * Math.min(wide, high)) return true;
             const { size, font, face } = line.words[0];
@@ -63,11 +102,19 @@ export function findRegions(pages) {
         for (const { box, images, strokes } of painted) {
             const held = page.lines.filter(line => inside(box, line.box)), high = strokes.filter(([x0, y0, x1, y1]) => y1 - y0 > body), wide = strokes.filter(([x0, y0, x1, y1]) => x1 - x0 > body);
             const xs = steps(high.flatMap(([x0, , x1]) => [x0, x1]), body), ys = steps(wide.flatMap(([, y0, , y1]) => [y0, y1]), body);
-            // Drawn columns and rows with words in them are a table; a frame or a line around words is no picture.
-            const grid = !images && xs.length > 2 && ys.length > 2 && held.length > 2 && strokes.length > 3 && strokes.every(([x0, y0, x1, y1]) => xs.some(x => Math.abs(x - x0) < body) || ys.some(y => Math.abs(y - y0) < body));
-            // Words that begin under each other in a frame are text; words strewn over it are a drawing's.
-            const strewn = held.filter(line => !held.some(other => other !== line && Math.abs(other.box[0] - line.box[0]) < 0.3 * body)).length > held.length / 2 && held.length > 2;
-            if (!grid && !images && (held.length && strokes.length < 4 && !strewn || box[2] - box[0] < 2 * body || box[3] - box[1] < 2 * body)) continue;
+            const shaped = strokes.some(stroke => stroke.shaped), tol = 0.5 * body;
+            // Drawn columns and rows with words in them are a table: straight axis-aligned rules closed across every column, never curves, diagonals, or separated boxes.
+            const closedTop = xs.slice(1).every((x, i) => strokes.some(([x0, y0, x1]) => x0 < (xs[i] + x) / 2 && x1 > (xs[i] + x) / 2 && Math.abs(y0 - ys[0]) < body));
+            const grid = !images && !shaped && xs.length > 2 && ys.length > 2 && held.length > 2 && strokes.length > 3 && closedTop && strokes.every(([x0, y0, x1, y1]) => xs.some(x => Math.abs(x - x0) < body) || ys.some(y => Math.abs(y - y0) < body));
+            // A plain frame or shaded row backing around words (no curves, diagonals, or interior dividing strokes) is text, not a picture.
+            const frame = !grid && !images && held.length && !shaped && strokes.every(stroke => {
+                const [x0, y0, x1, y1] = stroke;
+                const edge = (Math.abs(x0 - box[0]) < tol || Math.abs(x1 - box[2]) < tol) && x1 - x0 < tol
+                    || (Math.abs(y0 - box[1]) < tol || Math.abs(y1 - box[3]) < tol) && y1 - y0 < tol
+                    || Math.abs(x0 - box[0]) < tol && Math.abs(x1 - box[2]) < tol && Math.abs(y0 - box[1]) < tol && Math.abs(y1 - box[3]) < tol;
+                return edge || stroke.filled && Math.abs(x0 - box[0]) < tol && Math.abs(x1 - box[2]) < tol && y1 - y0 >= 0.3 * body;
+            });
+            if (!grid && !images && (frame || box[2] - box[0] < 2 * body || box[3] - box[1] < 2 * body)) continue;
             regions.push({ label: grid ? 'grid' : 'image', box, ...(grid && { xs, ys }), first: Math.min(...held.map(line => page.lines.indexOf(line))) });
             for (const line of held) free.delete(line);
         }

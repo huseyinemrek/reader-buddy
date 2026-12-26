@@ -8,7 +8,7 @@ const LEAST = 0.25, MOST = 5, STEP = 1.1, WIDEST = 1800, FILL = 1260, POINTS = 9
 const spread = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 
 export class OriginalPages {
-    sheets = []; sizes = []; zoom = 'fill'; pieces = new Map(); waiting = 0; manual = false; single = 0;   // the only page that is shown, where the text is turned page by page
+    sheets = []; sizes = []; zoom = 'fill'; pieces = new Map(); waiting = 0; manual = false; single = 0; layers = new Map(); spoken = null; pendingWord = null;   // the only page that is shown, where the text is turned page by page
     /** `onpage(page)` runs when the reader has scrolled to another page, `onlink(event)` when a link of a page is clicked. */
     constructor(id, { onpage, onlink, signal }) {
         this.id = id; this.onpage = onpage;
@@ -39,11 +39,10 @@ export class OriginalPages {
         this.pane = h('div', { class: 'originals-pane' }, this.controls, this.element);
 
         // A page gets its words when it comes near the screen.
-        const worded = new WeakSet();
         this.near = new IntersectionObserver(entries => {
-            for (const { target, isIntersecting } of entries) if (isIntersecting && !worded.has(target)) {
-                worded.add(target);
-                addWords(target, id, this.sheets.indexOf(target) + 1).catch(error => { worded.delete(target); console.warn(error.message); });   // (asked again when the page comes back)
+            for (const { target, isIntersecting } of entries) if (isIntersecting) {
+                const page = this.sheets.indexOf(target) + 1;
+                if (page > 0) this.ensureWords(page);
             }
         }, { root: this.element, rootMargin: '50% 0px' });
         signal.addEventListener('abort', () => this.near.disconnect(), { once: true });
@@ -90,9 +89,69 @@ export class OriginalPages {
         this.sheets = sizes.map(([w, height], i) => h('div', { class: 'printed', style: `aspect-ratio: ${w} / ${height}` },
             h('img', { loading: 'lazy', decoding: 'async', alt: t('common.page', { page: i + 1 }), src: this.address(i + 1, width) })));
         this.drawn = width;
+        this.layers.clear();
+        this.clearWord();
         this.element.replaceChildren(...this.sheets);
         this.near.disconnect();
         for (const sheet of this.sheets) this.near.observe(sheet);
+    }
+    ensureWords(page) {
+        const sheet = this.sheets[page - 1];
+        if (!sheet) return null;
+        let entry = this.layers.get(page);
+        if (!entry) {
+            entry = { layer: null, promise: null };
+            entry.promise = addWords(sheet, this.id, page).then(layer => {
+                if (this.layers.get(page) === entry) entry.layer = layer;
+                return layer;
+            }, error => {
+                if (this.layers.get(page) === entry) this.layers.delete(page);
+                console.warn(error.message);
+                return null;
+            });
+            this.layers.set(page, entry);
+        }
+        return entry;
+    }
+    wordRanges(page, element, char, length, onReady) {
+        const entry = this.ensureWords(page);
+        if (!entry) return [];
+        const hint = this.spoken?.page === page ? this.spoken.cursor : 0;
+        const apply = layer => {
+            if (!layer) return [];
+            const { ranges, cursor } = layer.locate(element.textContent, char, length, hint);
+            this.spoken = { page, ranges, cursor };
+            return ranges;
+        };
+        this.pendingWord = null;
+        if (entry.layer) return apply(entry.layer);
+        const pending = this.pendingWord = { page, element, char, length };
+        entry.promise.then(layer => {
+            if (this.pendingWord !== pending) return;
+            this.pendingWord = null;
+            const ranges = apply(layer);
+            if (ranges.length) onReady?.(ranges);
+        });
+        return [];
+    }
+    clearWord() { this.spoken = null; this.pendingWord = null; }
+    wordRect(page) {
+        if (this.spoken?.page !== page || !this.spoken.ranges.length) return null;
+        const rect = this.spoken.ranges[0].getBoundingClientRect();
+        return rect.width || rect.height ? rect : null;
+    }
+    seesWord(page) {
+        const rect = this.wordRect(page);
+        if (!rect) return this.page() === page;
+        const box = this.element.getBoundingClientRect();
+        return rect.top >= box.top && rect.bottom <= box.bottom && rect.left >= box.left - 1 && rect.right <= box.right + 1;
+    }
+    followWord(page) {
+        if (this.single) this.showOnly(page);
+        const rect = this.wordRect(page);
+        if (!rect) { this.goTo(page); return; }
+        const box = this.element.getBoundingClientRect();
+        this.scrollTo(this.element.scrollTop + rect.top - (box.top + box.height / 3));
     }
     /** The size of a page now: 1 is as large as on paper. */
     scale(page = this.page()) {

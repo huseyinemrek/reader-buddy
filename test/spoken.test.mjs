@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { createSpeech, placeWords } from '../server/services/speech.mjs';
 import { guessLanguage, voiceName } from '../reader-core/spoken.js';
+import { indexRuns, findRunSpan } from '../reader-core/page-words.js';
 
 test('the language is known by its letters and its common words', () => {
     assert.equal(guessLanguage('Bu kitap çok güzel ve ben onu bir günde okudum ama sonra unuttum.'), 'tr');
@@ -58,4 +59,20 @@ test('createSpeech does not retry blank text or normal empty audio responses', a
     assert.equal(calls, 0, 'control-only text fails before opening a socket');
     await assert.rejects(() => speech.say('???', 'en-US-AndrewMultilingualNeural'));
     assert.equal(calls, 1, 'normal turn.end with 0 bytes is not retried');
+});
+
+test('printed page word matcher locates hyphenated wraps and repeated words accurately', () => {
+    const runs = [
+        { node: 'n1', raw: 'The agent receives a reward and it is sug-' },
+        { node: 'n2', raw: 'gested that the agent keeps the reward.' }
+    ];
+    const index = indexRuns(runs);
+    const block = 'The agent receives a reward and it is suggested that the agent keeps the reward.';
+    const hyphenated = findRunSpan(index, block, block.indexOf('suggested'), 'suggested'.length, 0);
+    assert.ok(hyphenated);
+    assert.equal(index.nodes[hyphenated.from], 'n1');
+    assert.equal(index.nodes[hyphenated.to - 1], 'n2');
+    const secondThe = findRunSpan(index, block, block.lastIndexOf('the '), 3, hyphenated.from);
+    assert.ok(secondThe && secondThe.from > hyphenated.to);
+    assert.equal(index.text.slice(secondThe.from, secondThe.to), 'the');
 });

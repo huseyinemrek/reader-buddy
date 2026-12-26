@@ -172,7 +172,9 @@ export class Reader {
         sessionStorage.removeItem('place');
         this.waiting.remove();
         view.goTo(asked ? view.resolve(asked.place, asked.quote) : view.resolve(position.place), { flash: Boolean(asked) });
-        const { block, char } = view.here() || {};
+        const initial = view.here() || (view.blocks.length ? { index: 0, block: keyOf(view.blocks[0]), char: 0 } : null);
+        if (this.printed) this.place = initial;
+        const { block, char } = initial || {};
         this.keeper.start(position, { block, char });
         this.ready = true;
         watchEdgeAloud(this, { signal });
@@ -250,6 +252,10 @@ export class Reader {
         const place = this.place;
         if (values.pdf) this.textless = false;
         if (this.printed) { change(values); this.layOut(); if (place) this.view.goTo(place); } else this.view.keep(() => { change(values); this.layOut(); });
+        if (this.aloud.range && this.aloud.at) {
+            const element = this.view.blocks[this.aloud.at.index];
+            if (element) this.markWord(this.aloud.range, element, this.aloud.at.char, this.aloud.range.toString().length || 1);
+        }
         this.update();
     }
     keySplitter(event) {
@@ -372,13 +378,24 @@ export class Reader {
         catch (error) { toast(t('app.deleteFailed', { error: error.message })); }
     }
 
+    markWord(range, element, char, length) {
+        if (!range) { this.originals.clearWord(); light('word'); return; }
+        const page = this.pages && this.shown !== 'text' ? pageOf(element) : 0;
+        const printed = page ? this.originals.wordRanges(page, element, char, length, ranges => {
+            if (this.aloud.range === range) {
+                light('word', [range, ...ranges]);
+                if (this.printed && this.aloud.near && !this.originals.seesWord(page)) this.originals.followWord(page);
+            }
+        }) : [];
+        light('word', [range, ...printed]);
+    }
     sees(range, { index }) {
-        if (this.printed) return this.originals.page() === pageOf(this.view.blocks[index]);
+        if (this.printed) return this.originals.seesWord(pageOf(this.view.blocks[index]));
         const rect = range.getBoundingClientRect(), box = this.view.screen.getBoundingClientRect();
         return rect.top >= box.top && rect.bottom <= box.bottom && rect.left >= box.left - 1 && rect.right <= box.right + 1;
     }
     follow({ index, char }) {
-        if (this.printed) this.originals.goTo(pageOf(this.view.blocks[index])); else this.view.goTo({ block: keyOf(this.view.blocks[index]), char }, { middle: true });
+        if (this.printed) this.originals.followWord(pageOf(this.view.blocks[index])); else this.view.goTo({ block: keyOf(this.view.blocks[index]), char }, { middle: true });
         this.place = { block: keyOf(this.view.blocks[index]), char, index };
         this.update();
     }
@@ -446,6 +463,7 @@ export class Reader {
         clearTimeout(this.returnTimer);
         clearTimeout(this.originals.waiting);
         clearTimeout(this.view.flashing);
+        this.originals.clearWord();
         this.leaving.abort(); this.endPick(); this.sizes?.disconnect(); this.keeper.close();
         for (const kind of ['found', 'notes', 'hits', 'mark', 'word']) light(kind);
         delete document.documentElement.dataset.mode;
