@@ -90,6 +90,20 @@
     }
     .pdf-source-badge { display: none; }
     .pdf-image-footer { top: auto; bottom: 8px; right: 10px; }
+
+    /* Color studio adapts cleanly on tablet/phone */
+    .color-studio-card { padding: 18px 16px 20px; }
+    .studio-preview-strip { flex-direction: column; align-items: stretch; gap: 8px; }
+    .studio-preview-meta { flex-direction: row; align-items: center; justify-content: space-between; }
+    .studio-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .studio-col-saved { grid-column: 1 / -1; }
+    hex-color-picker.studio-hex-picker { height: 220px; }
+    .saved-color-slot.filled .studio-saved-remove { opacity: 1; }
+}
+
+@media (max-width: 560px) {
+    .studio-tabs { grid-template-columns: 1fr; }
+    .studio-grid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -114,7 +128,6 @@
 
     .modal-card,
     dialog.reader-modal[open],
-    .color-tray,
     .loader-spinner,
     .tts-toggle .icon {
         animation: none;

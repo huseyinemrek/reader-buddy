@@ -199,14 +199,22 @@ test('the page has its own colour, and every setting of the look works and stays
     await click('Ayarlar');
     for (const [label, value] of [['Yazı Boyutu', '30'], ['Satır Aralığı', '1.5'], ['Paragraf Aralığı', '3'], ['Kenar Boşluğu', '30'], ['Sayfa Genişliği', '600'], ['Yazı Tipi', 'system']]) await set(label, value);
     await click('Sayfa Rengi (İç Kısım)');
-    await page.waitForSelector('.color-tray:not([hidden]) hex-color-picker');
+    await page.waitForSelector('dialog.color-studio-modal[open] hex-color-picker');
     await page.evaluate(() => {
-        const picker = document.querySelector('.color-tray:not([hidden]) hex-color-picker');
-        picker.dispatchEvent(new CustomEvent('color-changed', { detail: { value: '#f4ecd8' } }));
+        const picker = document.querySelector('dialog.color-studio-modal hex-color-picker');
+        picker.dispatchEvent(new CustomEvent('color-changed', { detail: { value: '#202d38' } }));
     });
-    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#f4ecd8');
-    await page.click('.color-tray:not([hidden]) button.color-swatch[data-hex="#333333"]');
-    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#333333');
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#202d38');
+    await page.click('.studio-save-btn');
+    assert.equal(await page.$$eval('.saved-color-slot.filled', els => els.length), 1);
+    await page.click('.studio-theme-slot-btn[data-theme-slot="1"]');
+    await page.click('.scheme-chip:nth-child(2)');
+    assert.notEqual(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#202d38');
+    await page.click('.color-studio-card .close-btn');
+    await page.waitForFunction(() => !document.querySelector('dialog.color-studio-modal[open]'));
+    // Clicking overridden theme slot 2 restores the saved custom #202d38 page color.
+    await page.click('.theme-slot-btn[data-slot="1"]');
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--page').trim()), '#202d38');
     await choose('left');
     const look = async () => [await style('.text', 'fontSize'), await style('.text', 'lineHeight'), await style('.text', 'paddingLeft'), await style('.text', 'maxWidth'), await style('.text p + p', 'marginTop'), await page.evaluate(() => document.documentElement.dataset.align)];
     assert.deepEqual(await look(), ['30px', '45px', '30px', '600px', '90px', 'left']);
@@ -644,5 +652,74 @@ test('a wide table opens large from a page of the book, a note opens where one r
     await page.keyboard.press('Escape');
     await page.$eval('.view math', element => element.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     await page.waitForFunction(async () => await navigator.clipboard.readText() === 'x^2', { polling: 50, timeout: 5000 });
+    assert.deepEqual(problems, []);
+});
+
+test('selection popup stays hidden during drag, sits in one row without covering text, and hides while picking a bookmark', { skip }, async t => {
+    const { page, add, read, click, problems } = await openSite(t);
+    const html = `<title>Select</title><p>First paragraph of gentle text that stays quiet above.</p><p>You do not have to score the winning goal in the World Cup final to feel such intense sensations during reading.</p><p>Third paragraph below that must never be accidentally swallowed by drag selection.</p>`;
+    await read(await add('select.html', Buffer.from(html)));
+    const coords = await page.evaluate(() => {
+        const p = document.querySelectorAll('.text p')[1], node = p.firstChild, range = document.createRange();
+        const at = node.data.indexOf('You'), end = node.data.indexOf('winning') + 7;
+        range.setStart(node, at); range.setEnd(node, at + 1);
+        const start = range.getBoundingClientRect();
+        range.setStart(node, at + 2); range.setEnd(node, at + 3);
+        const mid = range.getBoundingClientRect();
+        range.setStart(node, end - 1); range.setEnd(node, end);
+        const stop = range.getBoundingClientRect();
+        return {
+            start: [start.left + 1, start.top + start.height / 2],
+            mid: [mid.left + 2, mid.top + mid.height / 2],
+            stop: [stop.right - 1, stop.top + stop.height / 2]
+        };
+    });
+    await page.mouse.move(...coords.start);
+    await page.mouse.down();
+    await page.mouse.move(...coords.mid, { steps: 6 });
+    const duringMid = await page.evaluate(() => ({
+        hidden: document.querySelector('.pop').hidden,
+        text: getSelection().toString().trim()
+    }));
+    assert.equal(duringMid.hidden, true);
+    assert.ok(duringMid.text.length > 0 && duringMid.text.length < 20, duringMid.text);
+    await page.mouse.move(...coords.stop, { steps: 10 });
+    const duringDrag = await page.evaluate(() => ({
+        hidden: document.querySelector('.pop').hidden,
+        text: getSelection().toString().trim()
+    }));
+    assert.equal(duringDrag.hidden, true);
+    assert.doesNotMatch(duringDrag.text, /Third paragraph/u);
+    await page.mouse.up();
+    await page.waitForSelector('.pop:not([hidden])');
+    const after = await page.evaluate(() => {
+        const boxOf = r => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height });
+        const pop = document.querySelector('.pop'), box = boxOf(pop.getBoundingClientRect());
+        const buttons = [...pop.querySelectorAll('button')].map(btn => boxOf(btn.getBoundingClientRect()));
+        const sel = boxOf(getSelection().getRangeAt(0).getBoundingClientRect());
+        return { box, buttons, sel, text: getSelection().toString().trim(), userSelect: getComputedStyle(pop).userSelect };
+    });
+    assert.match(after.text, /^You do not have to score the winning/u);
+    assert.doesNotMatch(after.text, /Third paragraph/u);
+    assert.equal(after.userSelect, 'none');
+    assert.equal(after.buttons.length, 2);
+    assert.ok(Math.abs(after.buttons[0].top - after.buttons[1].top) < 4, 'buttons sit on one horizontal row');
+    assert.ok(after.box.bottom <= after.sel.top || after.box.top >= after.sel.bottom, `popup must not cover selected text: ${JSON.stringify(after)}`);
+    // While bookmark picker is active, neither the selection popup nor the top bar opens.
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await click('Ayraç');
+    await page.click('.bookmark-place-btn');
+    await page.waitForSelector('.bookmark-picker:not([hidden])');
+    await page.mouse.move(400, 4);
+    await page.evaluate(() => {
+        const p = document.querySelectorAll('.text p')[1], node = p.firstChild;
+        getSelection().setBaseAndExtent(node, 0, node, 12);
+    });
+    const whilePicking = await page.evaluate(() => ({
+        popHidden: document.querySelector('.pop').hidden,
+        headShown: document.querySelector('.head').classList.contains('shown')
+    }));
+    assert.deepEqual(whilePicking, { popHidden: true, headShown: false });
+    await page.keyboard.press('Escape');
     assert.deepEqual(problems, []);
 });

@@ -84,17 +84,46 @@ export function listen(view, { signal, keys, source, isBusy = () => false }) {
 }
 
 /** Shows `button` beside the text the reader chose in the book. */
-export function followChoice(view, button, { signal }) {
+export function followChoice(view, button, { signal, isBusy = () => false }) {
+    let dragging = false, pending = 0;
+    const cancel = () => { if (pending) { cancelAnimationFrame(pending); pending = 0; } };
     const place = () => {
+        if (dragging || isBusy()) { button.hidden = true; return; }
         const chosen = getSelection(), range = chosen.rangeCount && chosen.toString().trim() && chosen.getRangeAt(0);
         button.hidden = !range || !view.text.contains(range.commonAncestorContainer);
         if (button.hidden) return;
-        const rect = range.getBoundingClientRect();
-        button.style.left = `${Math.min(innerWidth - 70, Math.max(70, rect.left + rect.width / 2))}px`;
-        button.style.top = `${rect.top > 110 ? rect.top - 52 : Math.min(innerHeight - 60, rect.bottom + 10)}px`;
+        const rect = range.getBoundingClientRect(), box = view.screen.getBoundingClientRect();
+        if ((!rect.width && !rect.height) || rect.bottom < box.top || rect.top > box.bottom) { button.hidden = true; return; }
+        const width = button.offsetWidth, height = button.offsetHeight, pad = 10, gap = 14, half = width / 2 + pad;
+        const left = half * 2 >= innerWidth ? innerWidth / 2 : Math.min(innerWidth - half, Math.max(half, rect.left + rect.width / 2));
+        const above = rect.top - height - gap, below = rect.bottom + gap;
+        const top = above >= Math.max(pad, box.top)
+            ? above
+            : below + height <= innerHeight - pad
+                ? below
+                : Math.max(pad, Math.min(innerHeight - height - pad, above));
+        button.style.left = `${left}px`;
+        button.style.top = `${top}px`;
     };
+    const release = () => {
+        if (!dragging) return;
+        dragging = false;
+        cancel();
+        pending = requestAnimationFrame(() => { pending = 0; place(); });
+    };
+    document.addEventListener('pointerdown', event => {
+        if (button.contains(event.target) || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+        cancel();
+        dragging = true;
+        button.hidden = true;
+    }, { signal });
+    addEventListener('pointerup', release, { signal });
+    addEventListener('pointercancel', release, { signal });
+    addEventListener('blur', release, { signal });
     document.addEventListener('selectionchange', place, { signal });
     view.screen.addEventListener('scroll', place, { passive: true, signal });
+    addEventListener('resize', place, { passive: true, signal });
+    signal.addEventListener('abort', cancel);
 }
 
 /**
@@ -106,12 +135,12 @@ export function tuckAway(bar, hitStrip, screen, { signal, isBusy = () => false }
     const show = shown => { clearTimeout(leaving); bar.classList.toggle('shown', shown); from = screen.scrollTop + screen.scrollLeft; };
     const hideUnlessHovered = () => { if (bar.classList.contains('shown') && !bar.matches(':hover, :focus-within') && !hitStrip.matches(':hover')) show(false); };
 
-    hitStrip.addEventListener('pointerenter', () => show(true), { signal });
+    hitStrip.addEventListener('pointerenter', () => { if (!isBusy()) show(true); }, { signal });
     bar.addEventListener('pointerenter', () => clearTimeout(leaving), { signal });
     for (const element of [bar, hitStrip]) {
         element.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') { clearTimeout(leaving); leaving = setTimeout(hideUnlessHovered, 400); } }, { signal });
     }
-    addEventListener('pointermove', event => { if (event.pointerType === 'mouse' && event.clientY < 14 && innerWidth > 768) show(true); }, { passive: true, signal });
+    addEventListener('pointermove', event => { if (!isBusy() && event.pointerType === 'mouse' && event.clientY < 14 && innerWidth > 768) show(true); }, { passive: true, signal });
 
     screen.addEventListener('click', event => {
         if (isBusy() || event.detail > 1 || event.defaultPrevented || event.target.closest('a, button, input, select, [role="separator"]') || getSelection().toString()) return;

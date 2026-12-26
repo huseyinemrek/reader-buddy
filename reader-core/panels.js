@@ -141,9 +141,8 @@ export function createSettingsSidebar(reader) {
         bodySlot);
 
     function mount(content) { contentEl = content; bodySlot.replaceChildren(content); }
-    const { open: slideIn, close: slideOut, isOpen } = sliding(sidebar, reader);
+    const { open: slideIn, close, isOpen } = sliding(sidebar, reader);
     const open = () => { contentEl?.sync?.(); slideIn(); };
-    const close = () => { contentEl?.closePickers?.(); slideOut(); };
     return { element: sidebar, mount, open, close, isOpen, sync: () => contentEl?.sync?.(), openOcr: () => { open(); contentEl?.openOcr?.(); } };
 }
 

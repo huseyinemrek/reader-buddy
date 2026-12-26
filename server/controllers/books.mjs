@@ -12,7 +12,23 @@ import { BOOK_EXT, LARGEST_BOOK, LARGEST_COVER, removeTempUploads } from '../mid
 
 const KINDS = ['book', 'notes', 'article', 'other', null];
 const SORTS = ['recent', 'added', 'title', 'own'];
+const THEME_SLOTS = 4;
+const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
 const IMAGES = { '89504e47': 'png', 'ffd8ff': 'jpg', '52494646': 'webp', '47494638': 'gif' };   // by the first bytes of the file
+
+function sanitizeThemeSlots(raw) {
+    if (!Array.isArray(raw) || raw.length !== THEME_SLOTS) return null;
+    const out = [];
+    for (const slot of raw) {
+        if (slot === null) { out.push(null); continue; }
+        if (!slot || typeof slot !== 'object' || Array.isArray(slot)) return null;
+        const { side, page, ink, name } = slot;
+        if (![side, page, ink].every(c => typeof c === 'string' && HEX_COLOR.test(c))) return null;
+        const cleanName = typeof name === 'string' ? name.trim().slice(0, 30) : '';
+        out.push({ side: side.toLowerCase(), page: page.toLowerCase(), ink: ink.toLowerCase(), ...(cleanName ? { name: cleanName } : {}) });
+    }
+    return out;
+}
 
 const imageTypeOf = buffer => {
     const start = buffer.toString('hex', 0, 4);
@@ -81,6 +97,18 @@ export function createBooksController(quota = null) {
             store.keepSetting('sort', sort);
             if (order) store.setOrder(order);
             return { json: {} };
+        },
+        getThemes: req => {
+            const raw = req.library.store.setting('themes', Array(THEME_SLOTS).fill(null));
+            const slots = sanitizeThemeSlots(raw) || Array(THEME_SLOTS).fill(null);
+            return { json: { slots } };
+        },
+        putThemes: async req => {
+            const { slots } = await body(req);
+            const clean = sanitizeThemeSlots(slots);
+            if (!clean) throw new Refusal(400, 'server.badThemes');
+            req.library.store.keepSetting('themes', clean);
+            return { json: { slots: clean } };
         },
         createShelf: async req => {
             const name = written((await body(req)).name, 80, 'library.shelfName');

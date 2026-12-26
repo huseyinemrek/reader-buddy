@@ -11,6 +11,10 @@ export function createBooksRouter({ controller, limits, upload }) {
         .get(handle(controller.getLibrary))
         .patch(handle(controller.updateLibrary))
         .all(methodNotAllowed);
+    router.route('/api/themes')
+        .get(handle(controller.getThemes))
+        .put(handle(controller.putThemes))
+        .all(methodNotAllowed);
     router.route('/api/shelves')
         .post(handle(controller.createShelf))
         .all(methodNotAllowed);

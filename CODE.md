@@ -126,6 +126,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 
 - `aloud.js` Reading aloud: from a word on, paragraph after paragraph, with the word and its paragraph marked and kept in view.
 - `bridge.js` Shared runtime bridge connecting imperative reader-core modules to the React shell.
+- `color-studio.js` Spacious color studio modal: saturation/hue canvas, HEX/HSB/RGB fields, 10 saved-color slots, and color scheme generator.
 - `copy.js` Clean plain-text copy: equations become LaTeX, code line numbers drop, and soft hyphens disappear.
 - `edge-aloud.js` Edge Read Aloud integration: starts Edge at the reader's place, keeps the page following it, and records position without mutating the book's DOM.
 - `edge-speech.js` Asks Microsoft Edge's voices directly, from an Edge page or from the extension: other browsers are refused.
@@ -300,7 +301,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 
 - server/app.mjs: `/api/auth/asset-session` `/api/firebase-config` `/api/runtime-config`
 - server/routes/admin.mjs: `/api/admin/accounts/:uid` `/api/admin/accounts/:uid/access` `/api/admin/accounts/:uid/books` `/api/admin/accounts/:uid/books/:id` `/api/admin/books/:id` `/api/admin/firebase/users` `/api/admin/firebase/users/:uid/disabled` `/api/admin/firebase/users/:uid/revoke` `/api/admin/me` `/api/admin/summary`
-- server/routes/books.mjs: `/api/books` `/api/books/:id` `/api/books/:id/cover` `/api/library` `/api/shelves` `/api/shelves/:name`
+- server/routes/books.mjs: `/api/books` `/api/books/:id` `/api/books/:id/cover` `/api/library` `/api/shelves` `/api/shelves/:name` `/api/themes`
 - server/routes/calls.mjs: `/api/calls` `/api/calls/:id` `/api/calls/:id/ask`
 - server/routes/chats.mjs: `/api/accounts` `/api/accounts/:id` `/api/accounts/:id/answer` `/api/accounts/:id/login` `/api/accounts/:id/use` `/api/chats` `/api/chats/:id` `/api/chats/:id/fullness` `/api/chats/:id/shorten` `/api/chats/:id/turn` `/api/undo/:turn`
 - server/routes/compute.mjs: `/api/compute/claim` `/api/compute/jobs/:number/end` `/api/compute/jobs/:number/input` `/api/compute/jobs/:number/output` `/api/compute/jobs/:number/progress`

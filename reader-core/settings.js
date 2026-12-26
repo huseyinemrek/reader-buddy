@@ -1,16 +1,70 @@
 // How books look on this device. A phone, a tablet and a computer begin with sizes of their own; what the reader changes
 // stays in this browser.
-import { h, icon, kept, toast } from './ui.js';
+import { h, icon, kept, toast, api } from './ui.js';
 import { t } from '../frontend/src/i18n/index.js';
 import { mountOcr } from './ocr.js';
+import { openColorStudio, normalizeHex } from './color-studio.js';
 
-const THEMES = [
-    ['original', 'settings.themeOriginal', { original: true }, 'linear-gradient(135deg, #a1c4fd, #c2e9fb)', '#333', '#a1c4fd'],
-    ['dark', 'settings.themeDark', { side: '#181818', page: '#333333', ink: '#cca922', original: false }, '#181818', '#cca922', '#333'],
-    ['light', 'settings.themeLight', { side: '#e0e0e0', page: '#f9f9f9', ink: '#222222', original: false }, '#f4f4f4', '#333', '#ddd'],
-    ['sepia', 'settings.themeSepia', { side: '#e4dcc8', page: '#f4ecd8', ink: '#5b4636', original: false }, '#f4ecd8', '#5b4636', '#e4dcc8'],
-    ['oled', 'settings.themeOled', { side: '#000000', page: '#0a0a0a', ink: '#d1d1d1', original: false }, '#000000', '#d1d1d1', '#222']
+const THEME_SLOT_COUNT = 4;
+const THEME_SLOTS_KEY = 'look.themes';
+const DEFAULT_SLOTS = [
+    { id: 'dark', labelKey: 'settings.themeDark', side: '#181818', page: '#333333', ink: '#cca922' },
+    { id: 'light', labelKey: 'settings.themeLight', side: '#e0e0e0', page: '#f9f9f9', ink: '#222222' },
+    { id: 'sepia', labelKey: 'settings.themeSepia', side: '#e4dcc8', page: '#f4ecd8', ink: '#5b4636' },
+    { id: 'oled', labelKey: 'settings.themeOled', side: '#000000', page: '#0a0a0a', ink: '#d1d1d1' }
 ];
+const sanitizeSlots = raw => Array.isArray(raw) && raw.length === THEME_SLOT_COUNT
+    ? raw.map(slot => {
+        if (!slot || typeof slot !== 'object') return null;
+        const side = normalizeHex(slot.side, true), page = normalizeHex(slot.page, true), ink = normalizeHex(slot.ink, true);
+        return side && page && ink ? { side, page, ink } : null;
+    })
+    : Array(THEME_SLOT_COUNT).fill(null);
+
+let customSlots = sanitizeSlots(kept.get(THEME_SLOTS_KEY, null));
+const slotListeners = new Set();
+const notifySlots = () => { for (const fn of slotListeners) fn(); };
+
+export function resolvedThemeSlots() {
+    return DEFAULT_SLOTS.map((base, index) => {
+        const own = customSlots[index];
+        return own
+            ? { index, id: `slot-${index + 1}`, custom: true, label: t('settings.themeSlotCustom', { slot: index + 1 }), ...own }
+            : { index, id: base.id, custom: false, label: t(base.labelKey), side: base.side, page: base.page, ink: base.ink };
+    });
+}
+
+function persistSlots(next) {
+    customSlots = sanitizeSlots(next);
+    kept.set(THEME_SLOTS_KEY, customSlots);
+    notifySlots();
+    api('/themes', { method: 'PUT', body: { slots: customSlots } }).catch(() => { /* Kept locally if offline. */ });
+}
+
+export function saveThemeSlot(index, { side, page, ink }) {
+    if (index < 0 || index >= THEME_SLOT_COUNT) return;
+    const next = [...customSlots];
+    next[index] = { side: side.toLowerCase(), page: page.toLowerCase(), ink: ink.toLowerCase() };
+    persistSlots(next);
+    toast(t('settings.themeSlotSaved', { slot: index + 1 }));
+}
+
+export function resetThemeSlots() {
+    persistSlots(Array(THEME_SLOT_COUNT).fill(null));
+    toast(t('settings.themeSlotsReset'));
+}
+
+function syncSlotsFromServer(signal) {
+    api('/themes', { signal }).then(data => {
+        if (!data?.slots) return;
+        const remote = sanitizeSlots(data.slots);
+        if (JSON.stringify(remote) !== JSON.stringify(customSlots)) {
+            customSlots = remote;
+            kept.set(THEME_SLOTS_KEY, customSlots);
+            notifySlots();
+        }
+    }).catch(() => { /* Keep local cache offline. */ });
+}
 const FONTS = {
     book: ['settings.fontOriginal', 'Georgia, "Liberation Serif", serif'],
     Inter: ['settings.fontInter', "'Inter', 'Noto Sans', sans-serif"],
@@ -19,17 +73,7 @@ const FONTS = {
     system: ['settings.fontSystem', 'system-ui, -apple-system, sans-serif']
 };
 const WEB_FONTS = 'https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,600;1,400&family=Outfit:wght@400;600&display=swap';
-const COLORS = [
-    ['side', 'settings.bgOuter', ['#000000', '#121817', '#181818', '#1f242c', '#2b251f', '#d8d2c5', '#e4dcc8', '#e5e7eb']],
-    ['page', 'settings.bgPage', ['#0a0a0a', '#161b1a', '#242424', '#333333', '#f4ecd8', '#f7f3e8', '#faf9f5', '#ffffff']],
-    ['ink', 'settings.textColor', ['#d1d1d1', '#eae6dc', '#cca922', '#8ac1b3', '#5b4636', '#333333', '#1f2937', '#111111']]
-];
-const normalizeHex = (raw, allowShort = false) => {
-    const clean = String(raw || '').trim().replace(/^#/u, '');
-    if (/^[0-9a-f]{6}$/iu.test(clean)) return `#${clean.toLowerCase()}`;
-    if (allowShort && /^[0-9a-f]{3}$/iu.test(clean)) return `#${clean.replace(/./gu, c => c + c).toLowerCase()}`;
-    return null;
-};
+const COLORS = [['side', 'settings.bgOuter'], ['page', 'settings.bgPage'], ['ink', 'settings.textColor']];
 const SLIDERS = [
     ['size', 'settings.fontSize', 14, 48, 1, 'px'],
     ['line', 'settings.lineHeight', 1, 3, 0.1, ''],
@@ -74,21 +118,91 @@ export function apply() {
 }
 export function change(values) { Object.assign(settings, values); kept.set('look.now', settings); apply(); }
 
-const isThemeActive = ([id, , values]) => id === 'original' ? Boolean(settings.original) : !settings.original && settings.side === values.side && settings.page === values.page && settings.ink === values.ink;
+const isSlotActive = slot => !settings.original && settings.side.toLowerCase() === slot.side && settings.page.toLowerCase() === slot.page && settings.ink.toLowerCase() === slot.ink;
 
-/** The circular theme presets; also used by the library screen. */
-export function themes(changed) {
-    return h('div', { class: 'setting-group' },
-        h('label', {}, t('settings.themePresets')),
-        h('div', { class: 'theme-presets' }, THEMES.map(entry => {
-            const [id, labelKey, values, bg, color, border] = entry, active = isThemeActive(entry);
-            return h('button', {
-                type: 'button', class: `theme-btn${active ? ' active' : ''}`, 'data-theme': id,
-                title: t(labelKey), 'aria-label': t(labelKey), 'aria-pressed': String(active),
-                style: `background: ${bg}; color: ${color}; border-color: ${border}`,
-                onclick: () => changed(values)
-            }, id === 'original' ? icon('book') : null);
-        })));
+/** The circular theme presets (Original + 4 user-overridable theme slots). */
+export function themes(changed, { editable = false, signal } = {}) {
+    let picking = false;
+    const toggleBtn = editable ? h('button', {
+        type: 'button', class: 'theme-save-toggle',
+        onclick: () => { picking = !picking; refresh(); }
+    }, t('settings.themeSave')) : null;
+    const resetBtn = editable ? h('button', {
+        type: 'button', class: 'theme-reset-slots',
+        onclick: () => { resetThemeSlots(); picking = false; refresh(); }
+    }, t('settings.themeResetSlots')) : null;
+    const pickBar = editable ? h('div', { class: 'theme-pick-bar', hidden: true },
+        h('span', {}, t('settings.themeSavePick')),
+        resetBtn) : null;
+
+    const origBtn = h('button', {
+        type: 'button', class: 'theme-btn', 'data-theme': 'original',
+        title: t('settings.themeOriginal'), 'aria-label': t('settings.themeOriginal'),
+        style: 'background: linear-gradient(135deg, #a1c4fd, #c2e9fb); color: #333; border-color: #a1c4fd',
+        onclick: () => { picking = false; changed({ original: true }); refresh(); }
+    }, icon('book'));
+
+    const slotBtns = Array.from({ length: THEME_SLOT_COUNT }, (_, i) => h('button', {
+        type: 'button', class: 'theme-btn theme-slot-btn', 'data-slot': String(i),
+        onclick: () => {
+            if (picking) {
+                saveThemeSlot(i, { side: settings.side, page: settings.page, ink: settings.ink });
+                if (settings.original) changed({ original: false });
+                picking = false;
+                refresh();
+                return;
+            }
+            const slot = resolvedThemeSlots()[i];
+            changed({ side: slot.side, page: slot.page, ink: slot.ink, original: false });
+            refresh();
+        }
+    }));
+
+    const row = h('div', { class: 'theme-presets' }, origBtn, ...slotBtns);
+    const group = h('div', { class: 'setting-group theme-presets-group' },
+        h('div', { class: 'theme-header-row' }, h('label', {}, t('settings.themePresets')), toggleBtn),
+        row,
+        pickBar);
+
+    const setPressed = (btn, active) => {
+        const flag = String(active);
+        if (btn.getAttribute('aria-pressed') !== flag) btn.setAttribute('aria-pressed', flag);
+        btn.classList.toggle('active', active);
+    };
+
+    function refresh() {
+        const slots = resolvedThemeSlots();
+        const hasCustom = slots.some(s => s.custom);
+        setPressed(origBtn, Boolean(settings.original));
+        row.classList.toggle('is-picking', picking);
+        if (toggleBtn) {
+            toggleBtn.textContent = t(picking ? 'settings.themeSaveCancel' : 'settings.themeSave');
+            toggleBtn.classList.toggle('active', picking);
+        }
+        if (pickBar) pickBar.hidden = !picking;
+        if (resetBtn) resetBtn.hidden = !hasCustom;
+        slots.forEach((slot, i) => {
+            const btn = slotBtns[i];
+            const label = picking ? `${t('settings.themeSave')} · ${i + 1}` : slot.label;
+            if (btn.title !== label) { btn.title = label; btn.setAttribute('aria-label', label); }
+            if (btn.dataset.theme !== slot.id) btn.dataset.theme = slot.id;
+            const border = slot.side === slot.page ? 'rgba(255, 255, 255, 0.28)' : slot.side;
+            if (btn.style.background !== slot.page) btn.style.background = slot.page;
+            if (btn.style.color !== slot.ink) btn.style.color = slot.ink;
+            if (btn.style.borderColor !== border) btn.style.borderColor = border;
+            const glyph = picking ? String(i + 1) : 'A';
+            if (btn.textContent !== glyph) btn.textContent = glyph;
+            btn.classList.toggle('is-custom', slot.custom);
+            setPressed(btn, !picking && isSlotActive(slot));
+        });
+    }
+
+    refresh();
+    group.refresh = refresh;
+    group.cancelPick = () => { if (picking) { picking = false; refresh(); } };
+    slotListeners.add(refresh);
+    signal?.addEventListener('abort', () => slotListeners.delete(refresh), { once: true });
+    return group;
 }
 
 const formatSlider = (value, step, unit) => `${step < 1 ? Number(value).toFixed(1) : value}${unit}`;
@@ -108,11 +222,9 @@ export function panel(changed, { pdf = false, isPrinted = null, bookId = '', boo
         if (btn.getAttribute('aria-pressed') !== flag) btn.setAttribute('aria-pressed', flag);
         btn.classList.toggle('active', active);
     };
-    const themeGroup = themes(values => { changed(values); sync(); });
-    const themeButtons = THEMES.map((entry, i) => [entry, themeGroup.querySelectorAll('.theme-btn')[i]]);
-    const syncThemes = () => {
-        for (const [entry, btn] of themeButtons) setPressed(btn, isThemeActive(entry));
-    };
+    syncSlotsFromServer(signal);
+    const themeGroup = themes(values => { changed(values); sync(); }, { editable: true, signal });
+    const syncThemes = () => themeGroup.refresh();
 
     const modeScroll = h('button', { type: 'button', class: 'mode-btn', 'data-mode': 'scroll', onclick: () => { if (settings.mode !== 'scroll') { changed({ mode: 'scroll' }); sync(); } } }, icon('scroll'), ' ', t('settings.modeScroll'));
     const modePaged = h('button', { type: 'button', class: 'mode-btn', 'data-mode': 'paged', onclick: () => { if (settings.mode !== 'paged') { changed({ mode: 'paged' }); sync(); } } }, icon('bookOpen'), ' ', t('settings.modePaged'));
@@ -146,107 +258,54 @@ export function panel(changed, { pdf = false, isPrinted = null, bookId = '', boo
     }
 
     const colorControls = {};
-    const closeColorTrays = (except = null) => {
-        for (const [key, ctrl] of Object.entries(colorControls)) {
-            if (key !== except) ctrl.setOpen(false);
-        }
+    const applyColor = (name, hex) => {
+        const lower = hex.toLowerCase();
+        if (settings[name].toLowerCase() === lower && (name === 'side' || !settings.original)) { colorControls[name]?.render(lower); return; }
+        changed({ [name]: lower, ...(name === 'side' ? {} : { original: false }) });
+        colorControls[name]?.render(lower);
+        syncThemes();
     };
-    const colorGroups = COLORS.map(([name, labelKey, swatches]) => {
+    const STUDIO_LABELS = { side: 'colorStudio.tabSide', page: 'colorStudio.tabPage', ink: 'colorStudio.tabInk' };
+    const openStudioFor = name => {
+        const printed = Boolean(pdf && (isPrinted ? isPrinted() : settings.pdf === 'original'));
+        const slots = (printed ? COLORS.slice(0, 1) : COLORS).map(([key]) => ({ name: key, label: t(STUDIO_LABELS[key]) }));
+        openColorStudio({
+            slots,
+            activeSlot: printed ? 'side' : name,
+            getColor: key => settings[key],
+            onPick: (key, hex) => applyColor(key, hex),
+            getPreviewColors: () => ({ side: settings.side, page: settings.page, ink: settings.ink }),
+            themeSlots: printed ? null : {
+                list: resolvedThemeSlots,
+                save: index => {
+                    saveThemeSlot(index, { side: settings.side, page: settings.page, ink: settings.ink });
+                    if (settings.original) changed({ original: false });
+                    syncThemes();
+                }
+            }
+        });
+    };
+    const colorGroups = COLORS.map(([name, labelKey]) => {
         const label = t(labelKey);
         const dot = h('span', { class: 'color-trigger-dot', 'aria-hidden': 'true' });
         const hexText = h('span', { class: 'color-trigger-hex' });
         const trigger = h('button', {
-            type: 'button', class: 'color-trigger', 'aria-label': label, 'aria-expanded': 'false',
-            onclick: () => {
-                const open = tray.hidden;
-                closeColorTrays(open ? name : null);
-                setOpen(open);
-            }
-        }, dot, hexText, icon('under'));
-
-        const pickerHost = h('div', { class: 'color-canvas-host' });
-        let picker = null;
-        const preview = h('span', { class: 'color-hex-preview', 'aria-hidden': 'true' });
-        const hexInput = h('input', {
-            type: 'text', class: 'color-hex-input', 'aria-label': `${label} · ${t('settings.hexCode')}`,
-            maxlength: '7', spellcheck: 'false', autocomplete: 'off',
-            oninput: event => {
-                const parsed = normalizeHex(event.target.value, false);
-                if (parsed) applyColor(parsed, { fromInput: true });
-            },
-            onchange: event => {
-                const parsed = normalizeHex(event.target.value, true);
-                if (parsed) applyColor(parsed);
-                else hexInput.value = settings[name].toUpperCase();
-            },
-            onblur: () => { hexInput.value = settings[name].toUpperCase(); }
-        });
-        const eyeBtn = typeof globalThis.EyeDropper === 'function' ? h('button', {
-            type: 'button', class: 'color-eyedropper', title: t('settings.pickFromScreen'), 'aria-label': t('settings.pickFromScreen'),
-            onclick: async () => {
-                try {
-                    const { sRGBHex } = await new globalThis.EyeDropper().open();
-                    const parsed = normalizeHex(sRGBHex, true);
-                    if (parsed) applyColor(parsed);
-                } catch { /* User dismissed eyedropper. */ }
-            }
-        }, icon('pipette')) : null;
-        const swatchBtns = swatches.map(hex => h('button', {
-            type: 'button', class: 'color-swatch', 'data-hex': hex, title: hex.toUpperCase(), 'aria-label': `${label} ${hex.toUpperCase()}`,
-            style: `background: ${hex}`, onclick: () => applyColor(hex)
-        }));
-        const tray = h('div', { class: 'color-tray', hidden: true },
-            pickerHost,
-            h('div', { class: 'color-hex-row' }, preview, hexInput, eyeBtn),
-            h('div', { class: 'color-swatches' }, swatchBtns));
+            type: 'button', class: 'color-trigger', 'aria-label': label,
+            onclick: () => openStudioFor(name)
+        }, dot, hexText, icon('next'));
 
         let shownHex = '';
-        const render = (hex, { fromPicker = false, fromInput = false } = {}) => {
-            const lower = hex.toLowerCase(), upper = lower.toUpperCase();
-            if (shownHex === lower && fromPicker && fromInput) return;
-            if (shownHex !== lower) {
-                shownHex = lower;
-                dot.style.background = lower;
-                preview.style.background = lower;
-                hexText.textContent = upper;
-                for (const btn of swatchBtns) {
-                    const active = btn.dataset.hex === lower;
-                    btn.classList.toggle('active', active);
-                    btn.setAttribute('aria-pressed', String(active));
-                }
-            }
-            if (!fromInput && document.activeElement !== hexInput && hexInput.value !== upper) hexInput.value = upper;
-            if (!fromPicker && picker && picker.color?.toLowerCase() !== lower) picker.color = lower;
-        };
-        const applyColor = (hex, opts = {}) => {
+        const render = hex => {
             const lower = hex.toLowerCase();
-            if (settings[name].toLowerCase() === lower && (name === 'side' || !settings.original)) { render(lower, opts); return; }
-            changed({ [name]: lower, ...(name === 'side' ? {} : { original: false }) });
-            render(lower, opts);
-            syncThemes();
-        };
-        const setOpen = open => {
-            if (!open && tray.hidden) return;
-            if (open && !picker) {
-                picker = document.createElement('hex-color-picker');
-                picker.className = 'reader-color-picker';
-                picker.color = settings[name];
-                picker.addEventListener('color-changed', event => {
-                    const parsed = normalizeHex(event.detail?.value, true);
-                    if (parsed) applyColor(parsed, { fromPicker: true });
-                });
-                pickerHost.append(picker);
-            }
-            tray.hidden = !open;
-            trigger.classList.toggle('open', open);
-            trigger.setAttribute('aria-expanded', String(open));
-            if (open && picker) picker.color = settings[name];
+            if (shownHex === lower) return;
+            shownHex = lower;
+            dot.style.background = lower;
+            hexText.textContent = lower.toUpperCase();
         };
 
-        colorControls[name] = { render, setOpen };
+        colorControls[name] = { render };
         return h('div', { class: 'setting-group color-setting-group' },
-            h('div', { class: 'color-field-row' }, h('span', { class: 'color-field-label' }, label), trigger),
-            tray);
+            h('div', { class: 'color-field-row' }, h('span', { class: 'color-field-label' }, label), trigger));
     });
 
     const fontSelect = h('select', { 'aria-label': t('settings.fontFamily'), onchange: event => changed({ font: event.target.value }) },
@@ -300,10 +359,6 @@ export function panel(changed, { pdf = false, isPrinted = null, bookId = '', boo
             const hideSplit = printed || (settings.pdf !== 'left' && settings.pdf !== 'right');
             if (pdfSplitterHint.hidden !== hideSplit) pdfSplitterHint.hidden = hideSplit;
         }
-        if (printed) {
-            colorControls.page.setOpen(false);
-            colorControls.ink.setOpen(false);
-        }
         syncThemes();
         setPressed(modeScroll, settings.mode !== 'paged');
         setPressed(modePaged, settings.mode === 'paged');
@@ -319,7 +374,6 @@ export function panel(changed, { pdf = false, isPrinted = null, bookId = '', boo
     }
     sync();
     box.sync = sync;
-    box.closePickers = () => closeColorTrays();
     box.openOcr = () => { if (ocrDetails) { ocrDetails.open = true; ocrDetails.scrollIntoView({ block: 'nearest' }); } };
     return box;
 }

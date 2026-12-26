@@ -82,7 +82,7 @@ export class Reader {
             icon('mark'), h('span', {}, t('reader.bookmarkPickerHint')),
             h('button', { type: 'button', class: 'mode-btn', onclick: () => this.endPick() }, t('common.cancel')));
 
-        const choose = h('div', { class: 'pop', hidden: true },
+        const choose = this.choose = h('div', { class: 'pop', hidden: true },
             h('button', { type: 'button', onpointerdown: event => event.preventDefault(), onclick: () => this.addNote() }, icon('note'), t('notes.add')),
             h('button', { type: 'button', onpointerdown: event => event.preventDefault(), onclick: () => { const quote = getSelection().toString().trim(); getSelection().removeAllRanges(); chat.open({ quote }); } }, icon('chat'), t('reader.askAi')));
 
@@ -98,7 +98,7 @@ export class Reader {
             this.tocSidebar.element, this.settingsSidebar.element,
             choose, uploadPicker, this.waiting));
 
-        this.showHead = tuckAway(this.head, this.navHit, this.view.screen, { signal, isBusy: () => this.draggingSplitter });
+        this.showHead = tuckAway(this.head, this.navHit, this.view.screen, { signal, isBusy: () => this.draggingSplitter || Boolean(this.picking) });
         this.bindEvents(choose, signal);
         this.open().catch(error => {
             if (!signal.aborted) this.waiting.replaceChildren(h('p', {}, error.message), h('a', { class: 'mode-btn', href: '/' }, t('reader.backToLibrary')));
@@ -125,7 +125,7 @@ export class Reader {
             }
         });
         installCopy(this.text, { signal }); installFootnotes(this.text, { signal });
-        followChoice(this.view, choose, { signal });
+        followChoice(this.view, choose, { signal, isBusy: () => this.draggingSplitter || Boolean(this.picking) });
         this.view.screen.addEventListener('scroll', () => {
             this.originals.manual = false;
             this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.update(); });
@@ -454,12 +454,12 @@ export class Reader {
     }
     pickMark() {
         const chosen = getSelection(), range = chosen.rangeCount && chosen.toString().trim() && this.text.contains(chosen.anchorNode) && chosen.getRangeAt(0).getBoundingClientRect();
-        const put = point => { const place = this.view.sentenceAt(point); if (place) { this.endPick(); this.setMark(place); } else toast(t('app.tapSentence')); };
+        const put = point => { const place = this.view.sentenceAt(point); if (place) { getSelection().removeAllRanges(); this.endPick(); this.setMark(place); } else toast(t('app.tapSentence')); };
         if (range) { chosen.removeAllRanges(); put({ x: range.left + 1, y: range.top + Math.min(8, range.height / 2) }); return; }
         if (this.printed) { this.setMark({ block: this.place.block, char: 0 }); return; }
         this.endPick();
         this.picking = new AbortController();
-        this.showHead(false); this.text.classList.add('picking'); this.pickerBar.hidden = false;
+        this.showHead(false); this.choose.hidden = true; this.text.classList.add('picking'); this.pickerBar.hidden = false;
         this.text.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); put({ x: event.clientX, y: event.clientY }); }, { capture: true, signal: this.picking.signal });
         addEventListener('keydown', event => { if (event.key === 'Enter' && !event.target.closest('button, a, input')) { event.preventDefault(); put(); } }, { signal: this.picking.signal });
     }

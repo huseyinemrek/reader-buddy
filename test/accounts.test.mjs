@@ -458,3 +458,25 @@ test('signInWithGoogle configures select_account popup and authErrorMessage loca
         assert.match(authErrorMessage({ code: 'auth/operation-not-allowed' }, 'signin'), expected.emailOff);
     }
 });
+
+test('each user account has 4 isolated overridable theme slots via /api/themes', async t => {
+    const { call } = await startAuthServer(t);
+    const alice = signToken({ sub: 'uid-alice-t', email: 'alice-t@example.com' });
+    const bob = signToken({ sub: 'uid-bob-t', email: 'bob-t@example.com' });
+
+    const initial = await call('GET', '/themes', undefined, bearer(alice));
+    assert.equal(initial.status, 200);
+    assert.deepEqual(initial.json.slots, [null, null, null, null]);
+
+    // Reject wrong slot count or malformed hex colors.
+    assert.equal((await call('PUT', '/themes', { slots: [null, null] }, bearer(alice))).status, 400);
+    assert.equal((await call('PUT', '/themes', { slots: [{ side: 'red', page: '#111111', ink: '#ffffff' }, null, null, null] }, bearer(alice))).status, 400);
+
+    // Alice overrides slot 2 (index 1); Bob still sees defaults.
+    const custom = [null, { side: '#162028', page: '#202d38', ink: '#e6dec8' }, null, null];
+    const saved = await call('PUT', '/themes', { slots: custom }, bearer(alice));
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.json.slots, custom);
+    assert.deepEqual((await call('GET', '/themes', undefined, bearer(alice))).json.slots, custom);
+    assert.deepEqual((await call('GET', '/themes', undefined, bearer(bob))).json.slots, [null, null, null, null]);
+});
