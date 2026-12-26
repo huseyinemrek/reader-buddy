@@ -378,6 +378,57 @@ test('reading aloud highlights the spoken word on the original PDF page without 
     assert.deepEqual(problems, []);
 });
 
+test('reading aloud in paged mode still turns the page after a word split across the column break', { skip }, async t => {
+    // Repeat a soft-hyphenated word so one deterministically splits across the column 1 -> column 2 page break.
+    const longBody = Array.from({ length: 180 }, (_, i) => `${i % 9 === 0 ? 'extra\u00adordi\u00adnary' : 'trans\u00adfor\u00adma\u00adtion'}`).join(' ');
+    const speech = {
+        voices: async () => [{ name: 'en-US-AvaNeural', locale: 'en-US' }],
+        say: async text => {
+            const words = [...text.matchAll(/\S+/gu)].map((word, i) => [word.index, i * 18]);
+            return { audio: silence(words.length * 18 + 60), words };
+        }
+    };
+    const { page, add, read, click, problems } = await openSite(t, 760, { speech });
+    const htmlBook = Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Paged Hyphen</title></head><body><h1>Chapter 1</h1><p>${longBody}</p><p>${longBody}</p></body></html>`, 'utf8');
+    const book = await add('paged-hyphen.html', htmlBook);
+    await read(book);
+    await click('Ayarlar');
+    await page.evaluate(() => document.querySelector('[data-mode="paged"]').click());
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.documentElement.dataset.mode === 'paged' && document.querySelector('.view').scrollWidth > document.querySelector('.view').clientWidth);
+
+    // Ensure at least one word splits across the page 1 -> page 2 break, then start reading right before it.
+    const splitInfo = await page.evaluate(() => {
+        const view = document.querySelector('.view'), box = view.getBoundingClientRect();
+        for (const p of document.querySelectorAll('.text p')) {
+            const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+            for (let node; (node = walker.nextNode());) {
+                for (const m of node.data.matchAll(/\S+/gu)) {
+                    const r = document.createRange();
+                    r.setStart(node, m.index); r.setEnd(node, m.index + m[0].length);
+                    const rects = [...r.getClientRects()].filter(c => c.width > 0 && c.height > 0);
+                    if (rects.length > 1 && Math.floor((rects[0].left - box.left) / box.width) === 0 && Math.floor((rects.at(-1).left - box.left) / box.width) === 1) {
+                        const before = Math.max(0, m.index - 24);
+                        const startMatch = node.data.slice(before).match(/\S+/u);
+                        const selRange = document.createRange();
+                        selRange.setStart(node, before + startMatch.index);
+                        selRange.setEnd(node, before + startMatch.index + startMatch[0].length);
+                        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(selRange);
+                        return { word: m[0], rects: rects.length };
+                    }
+                }
+            }
+        }
+        return null;
+    });
+    assert.ok(splitInfo, 'expected a hyphenated word spanning the column 1 -> column 2 break');
+
+    await click('Sesli Oku');
+    await page.waitForFunction(() => document.querySelector('.view').scrollLeft > document.querySelector('.view').clientWidth * 0.5, { timeout: 8000 });
+    await click('Sesli okumayı bitir');
+    assert.deepEqual(problems, []);
+});
+
 test('a dragged book stays in its place while the hand holds still', { skip }, async t => {
     const { page, add, site } = await openSite(t);
     for (let i = 1; i <= 14; i += 1) await add(`Book ${i}.pdf`, makePdf([[[`${i}`, 60, 500]]]));

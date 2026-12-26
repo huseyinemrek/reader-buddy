@@ -391,8 +391,11 @@ export class Reader {
     }
     sees(range, { index }) {
         if (this.printed) return this.originals.seesWord(pageOf(this.view.blocks[index]));
-        const rect = range.getBoundingClientRect(), box = this.view.screen.getBoundingClientRect();
-        return rect.top >= box.top && rect.bottom <= box.bottom && rect.left >= box.left - 1 && rect.right <= box.right + 1;
+        const box = this.view.screen.getBoundingClientRect();
+        const visible = rect => rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1 && rect.left >= box.left - 1 && rect.right <= box.right + 1;
+        const rects = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+        // A hyphenated word split across a column/page break has a multi-column union rect, so check its individual fragments.
+        return rects.length ? rects.some(visible) : visible(range.getBoundingClientRect());
     }
     follow({ index, char }) {
         if (this.printed) this.originals.followWord(pageOf(this.view.blocks[index])); else this.view.goTo({ block: keyOf(this.view.blocks[index]), char }, { middle: true });

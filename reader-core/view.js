@@ -102,7 +102,8 @@ export class BookView {
             if (this.paged) part[axis] = stretch;
             rect = { left: own.left, top: own.top + (part.matches('.down, .lies-down') && !this.paged ? stretch : 0) };
         }
-        if (this.paged) this.screen.scrollLeft = Math.floor((this.screen.scrollLeft + rect.left - box.left + 2) / this.screen.clientWidth) * this.screen.clientWidth;
+        const pageWidth = box.width || this.screen.clientWidth;
+        if (this.paged) this.screen.scrollLeft = Math.floor((this.screen.scrollLeft + rect.left - box.left + 2) / pageWidth) * pageWidth;
         else this.screen.scrollTop += rect.top - box.top - (middle ? box.height / 3 : 12);
         revealObjectTarget(element);
         this.arrived = { at: this.at(), place: { index: this.indexes.get(place.block), block: place.block, char } };
@@ -119,8 +120,8 @@ export class BookView {
             let long = this.longPart();
             const next = long && long.part[long.axis] + by * long.pitch;
             if (long && next > -2 && next < long.last + 2) { long.part[long.axis] = next; screen.dispatchEvent(new Event('scroll')); return; }
-            const from = screen.scrollLeft;
-            screen.scrollLeft = (Math.round(from / screen.clientWidth) + by) * screen.clientWidth;
+            const from = screen.scrollLeft, pageWidth = screen.getBoundingClientRect().width || screen.clientWidth;
+            screen.scrollLeft = (Math.round(from / pageWidth) + by) * pageWidth;
             long = screen.scrollLeft !== from && this.longPart();
             if (long) long.part[long.axis] = by > 0 ? 0 : long.last;
         }

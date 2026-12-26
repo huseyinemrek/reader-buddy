@@ -67,7 +67,8 @@ function within(rect, box) {
 }
 
 function wordOnScreen(range, bounds, scope = null) {
-    const rect = range.getBoundingClientRect();
+    const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+    const rect = rects.find(r => within(r, bounds)) || range.getBoundingClientRect();
     if (!within(rect, bounds)) return false;
     const parent = range.startContainer.parentElement;
     const hit = parent?.ownerDocument.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
