@@ -144,6 +144,43 @@ export function lineSize({ text, box: [x0, y0, x1, y1], turned }) {
     return letters.length && letters.every(letter => DENSE.test(letter)) ? Math.min(across, along / letters.length) : across;
 }
 
+/** Link annotations of `page` in pixels of `viewport`: external URLs (`href`) and internal destinations (`linkPage`). */
+export async function ownLinks(page, viewport, pdf) {
+    const annots = await page.getAnnotations().catch(() => []);
+    const links = [];
+    for (const annot of annots) {
+        if (annot.subtype !== 'Link' || !annot.rect) continue;
+        const [x0, y0, x1, y1] = annot.rect, box = apply(viewport.transform, { x0, y0, x1, y1 });
+        const rect = [box.x0, box.y0, box.x1, box.y1];
+        const rawUrl = annot.url || annot.unsafeUrl;
+        if (typeof rawUrl === 'string' && /^(?:https?|mailto):/iu.test(rawUrl)) {
+            links.push({ rect, href: rawUrl });
+        } else if (annot.dest && pdf) {
+            try {
+                const dest = typeof annot.dest === 'string' ? await pdf.getDestination(annot.dest) : annot.dest;
+                if (dest?.[0] !== undefined) {
+                    const index = typeof dest[0] === 'object' ? await pdf.getPageIndex(dest[0]) : dest[0];
+                    if (index >= 0 && index < pdf.numPages) links.push({ rect, linkPage: index + 1 });
+                }
+            } catch { /* An annotation that leads nowhere is left out. */ }
+        }
+    }
+    return links;
+}
+
+/** Attach PDF link targets (`href` or `linkPage`) to the words whose centres fall inside each link rectangle. */
+export function applyLinks(lines, links) {
+    if (!links?.length) return;
+    for (const line of lines) for (const word of line.words) {
+        const cx = (word.box[0] + word.box[2]) / 2, cy = (word.box[1] + word.box[3]) / 2;
+        const hit = links.find(({ rect: [x0, y0, x1, y1] }) => cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1);
+        if (hit) {
+            if (hit.href) word.href = hit.href;
+            else if (hit.linkPage) word.linkPage = hit.linkPage;
+        }
+    }
+}
+
 /** Small kana beside a line say how its characters are read: they go to those characters. */
 export function withReadings(made) {
     return made.filter(small => {

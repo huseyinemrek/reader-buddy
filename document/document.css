@@ -34,7 +34,7 @@
 .document .tilted { display: grid; place-content: center; max-width: 100%; text-indent: 0; white-space: nowrap; } .document .tilted.right { margin-inline-start: auto; } .document .tilted > span { rotate: var(--tilt); }
 .document .goes-on { margin-block-start: 0 !important; text-indent: 0; }
 /* Words that run down the printed page, or lie on it, do so here. */
-.document .way { max-height: 90vh; overflow: auto; } .document .way img { max-height: 100%; }
+.document .way { max-height: 90vh; overflow: auto; } .document .way:not(:first-child) { margin-top: max(1.2em, var(--paragraph, 0.75em)); } .document .way img { max-height: 100%; }
 .document .down { writing-mode: vertical-rl; } .document :is(.lies-down, .lies-up) { writing-mode: vertical-rl; text-orientation: sideways; } .document :is(.lies-up, .over) { transform: rotate(180deg); }
 /* Small capitals. */
 .document .caps { font-variant-caps: small-caps; }

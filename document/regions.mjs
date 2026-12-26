@@ -106,18 +106,24 @@ export function findRegions(pages) {
             // Drawn columns and rows with words in them are a table: straight axis-aligned rules closed across every column, never curves, diagonals, or separated boxes.
             const closedTop = xs.slice(1).every((x, i) => strokes.some(([x0, y0, x1]) => x0 < (xs[i] + x) / 2 && x1 > (xs[i] + x) / 2 && Math.abs(y0 - ys[0]) < body));
             const grid = !images && !shaped && xs.length > 2 && ys.length > 2 && held.length > 2 && strokes.length > 3 && closedTop && strokes.every(([x0, y0, x1, y1]) => xs.some(x => Math.abs(x - x0) < body) || ys.some(y => Math.abs(y - y0) < body));
-            // A plain frame or shaded row backing around words (no curves, diagonals, or interior dividing strokes) is text, not a picture.
-            const frame = !grid && !images && held.length && !shaped && strokes.every(stroke => {
+            // A plain frame, shaded row backing, or underline beneath upright words (no curves, diagonals, angled labels, or interior dividing strokes) is text, not a picture.
+            const frame = !grid && !images && held.length && !shaped && held.every(line => !line.turned) && strokes.every(stroke => {
                 const [x0, y0, x1, y1] = stroke;
                 const edge = (Math.abs(x0 - box[0]) < tol || Math.abs(x1 - box[2]) < tol) && x1 - x0 < tol
                     || (Math.abs(y0 - box[1]) < tol || Math.abs(y1 - box[3]) < tol) && y1 - y0 < tol
                     || Math.abs(x0 - box[0]) < tol && Math.abs(x1 - box[2]) < tol && Math.abs(y0 - box[1]) < tol && Math.abs(y1 - box[3]) < tol;
-                return edge || stroke.filled && Math.abs(x0 - box[0]) < tol && Math.abs(x1 - box[2]) < tol && y1 - y0 >= 0.3 * body;
+                const underline = stroke.filled && y1 - y0 < 0.3 * body && held.some(({ box: at }) => Math.abs((y0 + y1) / 2 - at[3]) < 0.4 * body && x0 >= at[0] - tol && x1 <= at[2] + tol);
+                return edge || underline || stroke.filled && Math.abs(x0 - box[0]) < tol && Math.abs(x1 - box[2]) < tol && y1 - y0 >= 0.3 * body;
             });
             if (!grid && !images && (frame || box[2] - box[0] < 2 * body || box[3] - box[1] < 2 * body)) continue;
             regions.push({ label: grid ? 'grid' : 'image', box, ...(grid && { xs, ys }), first: Math.min(...held.map(line => page.lines.indexOf(line))) });
             for (const line of held) free.delete(line);
         }
+        // Sideways edge labels on an upright page stand beside the flow, not as columns that slice neighbouring paragraphs.
+        const sideways = line => Math.abs(Math.abs(line.turn) - Math.PI / 2) < 0.1 && !line.stands;
+        const upright = [...free].some(line => !line.turned);
+        const lying = upright ? [...free].filter(sideways) : [];
+        for (const line of lying) free.delete(line);
         // Order free text lines together with drawn figures/tables so a figure or grid table cannot create a false full-width Y-gap across columns.
         const groups = [], ordered = orderLines([...free, ...regions]), lines = ordered.filter(item => !item.label);
         const wordGaps = lines.flatMap(({ words }) => words.slice(1).map((word, i) => Math.max(word.box[0] - words[i].box[2], words[i].box[0] - word.box[2]))).filter(gap => gap > 0);
@@ -175,16 +181,21 @@ export function findRegions(pages) {
                 ? hangs(last, line) || Math.abs(line.box[start] - last.box[start]) < 0.15 * em || far * (last.box[start] - line.box[start]) > em && far * (line.box[end] - last.box[end]) <= em
                 : Math.abs(line.box[start] - group.lines[1].box[start]) < 0.15 * em);
             const flows = overlapX && (every(line, 'mono') || group.cells || margin || BULLET.test(group.lines[0].text));
+            const linkOf = target => { const targets = new Set(target?.words?.map(word => word.linkPage || word.href).filter(Boolean)); return targets.size === 1 && target.words.every(word => word.linkPage || word.href) ? [...targets][0] : ''; };
+            const linkSplit = last && (linkOf(last) || linkOf(line)) && linkOf(last) !== linkOf(line);
             const bullet = last && numberOf(line) === numberOf(group.lines[0]) + 1 || BULLET.test(line.text) && !(last && !/^[•◦▪■●○‣]\s/u.test(line.text) && !/[.!?…:]$/u.test(last.text.trim()) && !BULLET.test(group.lines[0].text));
             if (beside && same) { group.lines.push(line); group.cells = true; }
-            else if (same && line.turned && last.turned && !ended && Math.abs(line.box[0] - last.box[0]) < 2.2 * em) group.lines.push(line);
-            else if (same && !line.turned && !last.turned && flows && step > 0 && step < (group.step ? 1.35 * group.step : 1.9 * em) && !ended && !bullet && !(LEADER.test(line.text) !== LEADER.test(last.text))) { group.lines.push(line); group.step ||= step; }
+            else if (same && line.turned && last.turned && !ended && !linkSplit && Math.abs(line.box[0] - last.box[0]) < 2.2 * em) group.lines.push(line);
+            else if (same && !line.turned && !last.turned && flows && step > 0 && step < (group.step ? 1.35 * group.step : 1.9 * em) && !ended && !bullet && !linkSplit && !(LEADER.test(line.text) !== LEADER.test(last.text))) { group.lines.push(line); group.step ||= step; }
             else groups.push({ lines: [line] });
         }
-        for (const { lines } of groups) {
+        // A single row of separated items (e.g. a left-and-right header) is not a multi-row table: keep each item separate so side-by-side layout places them where printed.
+        const flatGroups = groups.flatMap(group => group.cells && group.lines.every(line => Math.abs((line.box[1] + line.box[3]) / 2 - (group.lines[0].box[1] + group.lines[0].box[3]) / 2) < 0.4 * group.lines[0].size) ? group.lines.map(line => ({ lines: [line] })) : [group]);
+        for (const { lines } of flatGroups) {
             const [line] = lines, code = lines.every(line => every(line, 'mono')), large = median(lines.map(({ size }) => size)) / body, short = lines.length < 4 && lines.reduce((sum, { text }) => sum + text.length, 0) < 200;
-            const title = short && !code && !line.turned && !/^[•◦▪■●○‣]/u.test(line.text) && /\p{L}/u.test(line.text) && (large > 1.15 || !bold && large > 0.9 && lines.every(line => every(line, 'bold')));
-            regions.push({ label: code ? 'algorithm' : title ? large > 1.6 ? 'doc_title' : 'paragraph_title' : lines.every(({ text }) => LEADER.test(text)) ? 'content' : 'text', box: lines.map(({ box }) => box).reduce(join), first: order.get(line), lines, ...(line.column && { column: line.column, colGroup: line.colGroup }) });
+            const linked = lines.every(entry => entry.words.length && entry.words.every(word => word.linkPage));
+            const title = !linked && short && !code && !line.turned && !/^[•◦▪■●○‣]/u.test(line.text) && /\p{L}/u.test(line.text) && (large > 1.15 || !bold && large > 0.9 && lines.every(line => every(line, 'bold')));
+            regions.push({ label: code ? 'algorithm' : title ? large > 1.6 ? 'doc_title' : 'paragraph_title' : linked || lines.every(({ text }) => LEADER.test(text)) ? 'content' : 'text', box: lines.map(({ box }) => box).reduce(join), first: order.get(line), lines, ...(line.column && { column: line.column, colGroup: line.colGroup }) });
         }
         // A picture or drawn table stands where XY-cut placed it (respecting columns), or after what stands above it.
         const parts = regions.filter(({ lines }) => lines);
@@ -193,8 +204,9 @@ export function findRegions(pages) {
             parts.splice(at < 0 ? parts.length : at, 0, picture);
         }
         // Words set sideways at the edge of an upright page stand beside what is printed next to them.
-        const lies = ({ lines }) => lines?.every(line => Math.abs(Math.abs(line.turn) - Math.PI / 2) < 0.1 && !line.stands);
-        for (const part of parts.filter(lies)) { parts.splice(parts.indexOf(part), 1); const at = parts.findIndex(({ box }) => box[3] > part.box[1]); parts.splice(at < 0 ? parts.length : at, 0, { ...part, label: 'lying', turn: part.lines[0].turn }); }
+        const lies = ({ lines }) => lines?.every(sideways);
+        const sideParts = [...parts.filter(lies), ...lying.map(line => ({ label: 'lying', box: line.box, lines: [line], turn: line.turn }))];
+        for (const part of sideParts) { const atOld = parts.indexOf(part); if (atOld >= 0) parts.splice(atOld, 1); const at = parts.findIndex(({ box }) => box[3] > part.box[1]); parts.splice(at < 0 ? parts.length : at, 0, { ...part, label: 'lying', turn: part.lines[0].turn }); }
         page.regions = parts;
     }
 }

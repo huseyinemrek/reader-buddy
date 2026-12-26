@@ -290,3 +290,43 @@ test('a title is centred though the notes around it begin where it does; an inde
     assert.equal(blocks.find(block => text(block) === title).align, 'center');
     assert.notEqual(blocks.find(block => text(block).startsWith('An indented')).align, 'center');
 });
+
+test('underlined text inside a page background stays text, distinct link lines stay separate, and angled labels inside a box stay a picture', () => {
+    const mk = (text, x0, y0, x1, extra = {}) => ({ text, size: 20, box: [x0, y0, x1, y0 + 20], words: text.split(' ').map((word, i, all) => ({ text: word, size: 20, box: [x0 + i * (x1 - x0) / all.length, y0, x0 + (i + 0.9) * (x1 - x0) / all.length, y0 + 20], ...extra })) });
+    // 1) Page background + thin link underlines stay text, and distinct link lines stay separate
+    const linkPage = {
+        width: 800, height: 1000,
+        lines: [
+            mk('Copyright notice here', 100, 100, 320),
+            mk('example.com', 100, 130, 220, { href: 'https://example.com/' }),
+            mk('Chapter One', 100, 200, 220, { linkPage: 5 }),
+            mk('Chapter Two', 100, 226, 220, { linkPage: 12 }),
+            mk('Chapter Three', 100, 252, 235, { linkPage: 19 })
+        ],
+        painted: { images: [], strokes: [Object.assign([90, 90, 700, 800], { filled: true }), Object.assign([100, 150, 220, 152], { filled: true })] }
+    };
+    findRegions([linkPage]);
+    assert.equal(linkPage.regions.filter(({ label }) => label === 'image').length, 0);
+    assert.deepEqual(linkPage.regions.map(({ lines }) => lines.map(l => l.text).join(' ')), ['Copyright notice here', 'example.com', 'Chapter One', 'Chapter Two', 'Chapter Three']);
+
+    // 2) Single-row left/right header stays two separate regions instead of merging into one paragraph
+    const headPage = {
+        width: 800, height: 1000,
+        lines: [mk('Chapter 1', 80, 60, 210), mk('Book Title 1', 540, 60, 720)],
+        painted: { images: [], strokes: [] }
+    };
+    findRegions([headPage]);
+    assert.deepEqual(headPage.regions.map(({ lines }) => lines.map(l => l.text).join(' ')), ['Chapter 1', 'Book Title 1']);
+
+    // 3) Box containing angled labels (e.g. a map) stays a figure rather than a plain text frame
+    const mapPage = {
+        width: 800, height: 1000,
+        lines: [
+            mk('North', 150, 220, 220),
+            { ...mk('Tokyo', 300, 340, 380), turn: -0.5, turned: true }
+        ],
+        painted: { images: [], strokes: [Object.assign([120, 200, 600, 500], { filled: true }), [120, 200, 600, 500]] }
+    };
+    findRegions([mapPage]);
+    assert.equal(mapPage.regions.filter(({ label }) => label === 'image').length, 1);
+});

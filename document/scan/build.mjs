@@ -80,7 +80,8 @@ function inlinesOf(rows, { usual, black, broken }, kept = {}) {
         if (hyphen && !broken(last.text, word.text)) last.text = last.text.slice(0, -1);
         const colour = word.colour && letters(word) > 0 && far(word.colour, black) > COLOURED ? last?.colour && far(word.colour, last.colour) < COLOURED ? last.colour : word.colour : null;
         const text = `${word.spaced && runs.length && !hyphen && !last.br && !(DENSE.test(last.text.at(-1)) && DENSE.test(word.text[0])) ? ' ' : ''}${word.text}`;
-        if (last && !last.br && !last.latex && Boolean(last.italic) === italic && Boolean(last.bold) === bold && (last.colour || null) === colour && last.script === word.script && Boolean(last.caps) === Boolean(word.caps) && Boolean(last.mono) === Boolean(word.mono && !kept.code) && last.face === (face || undefined) && !last.ruby && !word.ruby) last.text += text; else runs.push({ text, ...(italic && { italic }), ...(bold && { bold }), ...(colour && { colour }), ...(word.script && { script: word.script }), ...(word.caps && { caps: true }), ...(word.mono && !kept.code && { mono: true }), ...(face && { face }), ...(word.ruby && { ruby: word.ruby }) });
+        const href = word.href || undefined, page = word.linkPage || undefined;
+        if (last && !last.br && !last.latex && Boolean(last.italic) === italic && Boolean(last.bold) === bold && (last.colour || null) === colour && last.script === word.script && Boolean(last.caps) === Boolean(word.caps) && Boolean(last.mono) === Boolean(word.mono && !kept.code) && last.face === (face || undefined) && last.href === href && last.page === page && !last.ruby && !word.ruby) last.text += text; else runs.push({ text, ...(italic && { italic }), ...(bold && { bold }), ...(colour && { colour }), ...(word.script && { script: word.script }), ...(word.caps && { caps: true }), ...(word.mono && !kept.code && { mono: true }), ...(face && { face }), ...(href && { href }), ...(page && { page }), ...(word.ruby && { ruby: word.ruby }) });
     });
     return runs.map(({ colour, ...run }) => ({ ...run, ...(colour && { colour: hex(colour) }) }));
 }
@@ -158,11 +159,11 @@ function codeOf(rows, box, inlines) {
 }
 
 /** Parts that are printed side by side get the column they stand in, and go from one column to the next: all that is read from one part to the last that stands beside it. */
-function sideBySide(parts, rtl) {
+function sideBySide(parts, rtl, skip = part => Boolean(part.column)) {
     const inside = (a, b) => middle(b)[1] > a[1] && middle(b)[1] < a[3], beside = (a, b) => (inside(a.box, b.box) || inside(b.box, a.box)) && (a.box[2] <= b.box[0] || b.box[2] <= a.box[0]), out = [];
     for (let i = 0; i < parts.length;) {
         let end = i;
-        for (let at = i; at <= end && !parts[i].column; at += 1) end = Math.max(end, parts.findLastIndex(part => !part.column && beside(parts[at], part)));
+        for (let at = i; at <= end && !skip(parts[i]); at += 1) end = Math.max(end, parts.findLastIndex(part => !skip(part) && beside(parts[at], part)));
         const group = parts.slice(i, end + 1), columns = [];
         for (const part of [...group].sort((a, b) => a.box[0] - b.box[0])) if (columns.length && part.box[0] < columns.at(-1).to) { columns.at(-1).parts.add(part); columns.at(-1).to = Math.max(columns.at(-1).to, part.box[2]); } else columns.push({ parts: new Set([part]), to: part.box[2] });
         if (columns.length < 2) { out.push(parts[i]); i += 1; continue; }
@@ -216,7 +217,8 @@ export function buildScan(found) {
             if (before) before.number = [before.number, ...said(part).map(({ text }) => text)].filter(Boolean).join(' ');
             else flow.push(part);
         }
-        parts.splice(0, parts.length, ...around.filter(isHead), ...down ? flow : sideBySide(flow, lines.filter(({ rtl }) => rtl).length > lines.length / 2), ...around.filter(part => !isHead(part)));
+        const noSide = part => Boolean(part.column) || part.label === 'lying' || down && said(part).every(line => line.turned);
+        parts.splice(0, parts.length, ...around.filter(isHead), ...sideBySide(flow, lines.filter(({ rtl }) => rtl).length > lines.length / 2, noSide), ...around.filter(part => !isHead(part)));
         const apart = new Set(parts.filter(({ column, label }) => column || PICTURE.has(label)).flatMap(part => part.rows?.flatMap(row => row.lines) || own.get(part)));
         // Columns that run down the page are read from the right.
         if (down) { const first = part => Math.min(...(part.rows || rowsOf(own.get(part))).flatMap(row => row.lines.map(line => line.turned ? width - line.box[2] : line.box[1] < width / 5 ? -1 : width))); parts.sort((a, b) => first(a) - first(b)); }
@@ -340,13 +342,15 @@ export function buildScan(found) {
             const align = bounds.map(col => body && col.top - top > 0.7 * body && bottom - col.bottom < col.top - top ? 'end' : 'start');
             const share = value => Math.max(0, Math.round(1000 * value / (right - edge)) / 10);
             group[0].grid = { tracks, rtl, inset: [share(Math.min(...bounds.map(({ left }) => left)) - edge), share(right - Math.max(...bounds.map(({ right }) => right)))], ...(align.includes('end') && { align }) };
-            bounds.forEach(({ rows, left, right }, ci) => {
-                const singleLines = rows.every(block => sourceLines.get(block)?.length === 1), span = right - left;
+            const singleRow = group.length === bounds.length && bounds.every(col => col.rows.length === 1 && sourceLines.get(col.rows[0])?.length === 1);
+            bounds.forEach(({ rows, left, right: colRight }, ci) => {
+                const singleLines = rows.every(block => sourceLines.get(block)?.length === 1), span = colRight - left;
+                const flushRight = !rtl && singleRow && ci === bounds.length - 1 && right - colRight < 1.5 * body;
                 let above = top;
                 rows.forEach((block, ri) => {
                     if (span > 0) block.within = [left, span];
                     if (block.type !== 'figure' && !(block.type === 'table' && !block.plain)) {
-                        const shift = rtl ? right - block.box.x1 : block.box.x0 - left;
+                        const shift = rtl ? colRight - block.box.x1 : block.box.x0 - left;
                         const inset = body ? shift / body : 0;
                         if (inset > 0.2) { block.left = Math.round(inset * 100) / 100; if (span > 0) block.leftPct = Math.round(1000 * shift / span) / 10; }
                         else { delete block.left; delete block.leftPct; }
@@ -357,7 +361,8 @@ export function buildScan(found) {
                     } else if (!ri && align[ci] === 'start') {
                         block.space = 0;
                     }
-                    delete block.align;
+                    if (flushRight) block.align = 'right';
+                    else delete block.align;
                 });
             });
         }

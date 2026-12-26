@@ -1,6 +1,6 @@
 // A PDF file as a document: every page is read once, here.
 import { openPdf, drawPage, cut } from './pdf.mjs';
-import { lineSize, ownLines, readLigatures, withReadings } from './own.mjs';
+import { lineSize, ownLines, ownLinks, applyLinks, readLigatures, withReadings } from './own.mjs';
 import { findRegions, paintedOn } from './regions.mjs';
 import { fontsOf } from './fonts.mjs';
 import { buildScan } from './scan/build.mjs';
@@ -47,6 +47,7 @@ export async function convertPdf(bytes, { from = 1, to = Infinity, figures = tru
                 for (const line of lines) if (!line.stands) letters[(Math.round(line.turn / (Math.PI / 2)) + 4) % 4] += line.text.length;
                 const turn = (4 - letters.indexOf(Math.max(...letters))) % 4;
                 if (turn) { view = page.getViewport({ scale: DOTS, rotation: page.rotate + 90 * turn }); lines = await ownLines(page, view, used); }
+                applyLinks(lines, await ownLinks(page, view, pdf));
                 // A page without a word is shown as it is printed.
                 pages.push({ page: number, width: view.width, height: view.height, lines, painted: await paintedOn(page, view), turn, regions: lines.length ? [] : [{ label: 'image', box: [0, 0, view.width, view.height] }] });
             }

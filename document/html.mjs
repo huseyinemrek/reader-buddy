@@ -37,7 +37,8 @@ const inlineHtml = (inlines, link) => inlines.map(run => {
     if (run.tracking) html = `<span style="letter-spacing: ${run.tracking}em">${html}</span>`;
     if (run.script) html = `<${run.script}>${html}</${run.script}>`;
     const href = run.href || run.page && link(run.page);
-    return href ? `<a href="${escape(href)}">${html}</a>` : html;
+    const external = run.href && /^(?:https?|mailto):/iu.test(run.href) ? ' target="_blank" rel="noopener noreferrer"' : '';
+    return href ? `<a href="${escape(href)}"${external}>${html}</a>` : html;
 }).join('');
 
 /** @param image (block) => the address of a figure's picture; @param link (page) => the address of a page */
