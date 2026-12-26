@@ -894,5 +894,24 @@ test('covers view supports per-series ordered and folder modes on the same page 
     await page.click('.library-view-switch button[data-view="rows"]');
     await page.waitForSelector('.library-grid[data-view="list"] .series-eyebrow');
     assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(3)', 'Epsilon']);
+    // In List view, dragging a standalone row onto the middle of a series row adds it back to that series.
+    const epsRow = await page.$eval('.library-grid[data-view="list"] > [data-series=""]:last-of-type', el => {
+        const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    });
+    const favRow = await page.$eval('.library-grid[data-view="list"] > [data-series="Favorilerim"]', el => {
+        const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    });
+    await page.mouse.move(...epsRow);
+    await page.mouse.down();
+    await page.mouse.move(...favRow, { steps: 6 });
+    await page.waitForSelector('.stack-badge', { timeout: 2000 });
+    assert.match(await page.$eval('.stack-badge', el => el.textContent), /Favorilerim/u);
+    await page.mouse.up();
+    await settled();
+    assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(4)']);
+    // Collapsing a series works in List view too.
+    await page.click('.library-grid[data-view="list"] .series-eyebrow-mode');
+    await page.waitForSelector('.library-grid[data-view="list"] .series-card');
+    assert.deepEqual(await itemNames(), ['Delta', 'Favorilerim(4)']);
     assert.deepEqual(problems, []);
 });

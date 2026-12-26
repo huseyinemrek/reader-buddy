@@ -547,7 +547,37 @@ button.library-series-action:hover { border-color: var(--accent); background: va
 }
 .library-grid[data-view="list"] .book-progress-track { display: none; }
 .library-grid[data-view="list"] .book-progress { gap: 4px; padding: 0; }
+.library-grid[data-view="list"] .book-card.stack-target {
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.library-grid[data-view="list"] .book-card.stack-target .cover {
+    transform: none;
+    box-shadow: none;
+}
 .library-grid[data-view="list"] .book-card:has(.book-progress) { grid-template-columns: minmax(0, 1fr) auto auto; }
+.library-grid[data-view="list"] .series-card {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.library-grid[data-view="list"] .series-card .series-folder-cover {
+    width: 44px;
+    height: 66px;
+    padding: 3px;
+    border-radius: 6px;
+    box-shadow: 3px -3px 0 -1px var(--surface), 3px -3px 0 0 color-mix(in srgb, var(--accent) 42%, var(--rule));
+}
+.library-grid[data-view="list"] .series-card .series-folder-thumbs { gap: 2px; }
+.library-grid[data-view="list"] .series-card .series-mini-cover { border-radius: 2px; }
+.library-grid[data-view="list"] .series-card .series-mini-placeholder > span { display: none; }
+.library-grid[data-view="list"] .series-card .series-folder-count {
+    right: 2px;
+    bottom: 2px;
+    min-width: 18px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: .62rem;
+}
+.library-grid[data-view="list"] .series-card .book-info { cursor: pointer; }
 .library-grid[data-view="list"] .book-card.is-in-series {
     padding-inline-start: 16px;
     border-inline-start: 2px solid color-mix(in srgb, var(--accent) 55%, var(--rule));

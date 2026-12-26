@@ -431,7 +431,7 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
         onStack: handleStack,
         stackLabel,
         enabled: true,
-        canStack: view.show === 'covers' && !terms.length
+        canStack: !terms.length
     });
 
     function toggleShelfForm(next = !shelfFormOpen) {
@@ -693,7 +693,7 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
                     data-searching={String(terms.length > 0)}
                 >
                     {!loadError && libraryItems.flatMap((item, index) => {
-                        if (item.type === 'series' && view.show === 'covers' && collapsedSet.has(seriesFoldKey(item.name))) {
+                        if (item.type === 'series' && collapsedSet.has(seriesFoldKey(item.name))) {
                             return [(
                                 <SeriesCard
                                     key={item.key}
@@ -727,7 +727,7 @@ export function LibraryPage({ go, onAddFiles, registerAdded }) {
                                     onStartRenameSeries={startRenameSeries}
                                     onCommitRenameSeries={commitRenameSeries}
                                     onCancelRenameSeries={() => setEditingSeries(null)}
-                                    onCollapseSeries={view.show === 'covers' ? toggleSeriesCollapsed : undefined}
+                                    onCollapseSeries={toggleSeriesCollapsed}
                                     onUngroupSeries={ungroupSeries}
                                     onRemoveFromSeries={removeBookFromSeries}
                                     onEdit={setEditingBook}

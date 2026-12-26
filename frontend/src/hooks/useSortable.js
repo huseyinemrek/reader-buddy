@@ -37,7 +37,8 @@ function cardAt(grid, cards, { x, y }) {
 }
 
 function targetZone(card, { x, y }) {
-    if (card.classList.contains('series-block')) {
+    const isList = Boolean(card.closest('.library-grid[data-view="list"]'));
+    if (card.classList.contains('series-block') || isList) {
         const rect = card.getBoundingClientRect();
         const inside = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
         return { inside, rect, vertical: true };
@@ -175,8 +176,9 @@ export function useSortable(gridRef, { onMove, onStack, stackLabel, enabled = tr
                     } else {
                         const following = Boolean(card.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING);
                         const farEdge = !zone.rect
-                            || (following ? at.x > zone.rect.right - zone.rect.width * 0.2 : at.x < zone.rect.left + zone.rect.width * 0.2)
-                            || at.y > zone.rect.bottom;
+                            || (zone.vertical
+                                ? (following ? at.y > zone.rect.bottom - 12 : at.y < zone.rect.top + 12)
+                                : (following ? at.x > zone.rect.right - zone.rect.width * 0.2 : at.x < zone.rect.left + zone.rect.width * 0.2) || at.y > zone.rect.bottom);
                         if (zone.inside && !farEdge && !committing) {
                             if (held.stackTarget === over) {
                                 activateStack(over, zone.rect, at);
