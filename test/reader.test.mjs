@@ -129,6 +129,19 @@ test('a book cannot run anything', { skip }, async t => {
     assert.deepEqual(problems, []);
 });
 
+test("a publisher's book keeps its own look, its language, and room for the numbers of its lists", { skip }, async t => {
+    const { page, add, read, problems } = await openSite(t);
+    await read(await add('x.html', Buffer.from(`<html><head><title>Kitap</title><style>.back { margin-left: 50pt; text-indent: -50pt } .out { margin-left: 30px; text-indent: -30px }</style></head><body><h2>The first part</h2>
+        <ol><li>One</li><li class="back">PART II of the book and what is in it<ol><li>Inner</li></ol></li></ol><p class="out">${'It was the best of times and it was the worst of times. '.repeat(20)}</p><table><tr><td>a</td><td>b</td></tr></table></body></html>`)));
+    const seen = await page.evaluate(() => {
+        const left = element => { const range = document.createRange(); range.selectNodeContents(element); return range.getClientRects()[0].left; }, [one, two, inner] = document.querySelectorAll('.text li'), style = (query, name) => getComputedStyle(document.querySelector(`.text ${query}`))[name];
+        return { language: document.querySelector('.text').lang, weight: style('h2', 'fontWeight'), margin: style('.out', 'marginLeft'), room: parseFloat(style('td', 'paddingLeft')), apart: left(two) - left(one), deeper: left(inner) > left(two) };
+    });
+    assert.ok(seen.room > 5); assert.ok(Math.abs(seen.apart) < 1, `the number would lie under the words: ${seen.apart}`);
+    assert.deepEqual([seen.language, seen.weight, seen.margin, seen.deeper], ['en', '700', '30px', true]);
+    assert.deepEqual(problems, []);
+});
+
 test('a note of the old reader is found by its words', { skip }, async t => {
     const { page, add, call, site, problems } = await openSite(t), book = await add('x.epub', makeEpub());
     await call('POST', `/books/${book.id}/notes`, { quote: '2.30 The lamp stood by the window', text: '', place: { section: 1, char: 12 } });   // the count is far off

@@ -11,7 +11,8 @@ import { createTocSidebar, createSettingsSidebar, showNotes, showBookmark, showP
 import { BookSearch } from './search.js';
 import { listen, followChoice, tuckAway } from './hands.js';
 import { installCopy } from './copy.js';
-import { installFootnotes, readChapters } from './epub.js';
+import { clearMarkers, installFootnotes, readChapters } from './epub.js';
+import { guessLanguage } from './spoken.js';
 import { chat, openPlace, go as navigateTo, uploadFiles } from './bridge.js';
 import { letterAt, light, rangeOf } from './text.js';
 
@@ -187,7 +188,7 @@ export class Reader {
         this.text.innerHTML = html;
         this.pages = pages; this.originals.fill(sizes);
         for (const image of this.text.querySelectorAll('img')) image.loading = 'lazy';
-        this.view.fill([...this.text.querySelectorAll('[id][data-page]')], { pdf: true });
+        this.view.fill([...this.text.querySelectorAll('[id][data-page]')], { pdf: true }); this.nameLanguage();
         this.textless = this.view.total < 20 * pages;
         this.originals.setSource(!this.textless);
         this.contents = contents.map(({ title, level, block }) => ({ title, level, index: this.view.indexes.get(block) })).filter(entry => entry.index !== undefined);
@@ -195,9 +196,16 @@ export class Reader {
     async showEpub(content) {
         const { sections, blocks, style } = await readChapters(this.id, content, { signal: this.leaving.signal });
         if (this.leaving.signal.aborted) return;
-        this.style.textContent = style; this.text.classList.add('epub'); this.text.replaceChildren(...sections);
-        this.view.fill(blocks, { pdf: false });
+        this.style.textContent = style; this.text.className = 'epub text'; this.text.replaceChildren(...sections);   // document.css is for pages read from a PDF: a publisher's book has its own
+        clearMarkers(this.text);
+        this.view.fill(blocks, { pdf: false }); this.nameLanguage(content.language);
         this.contents = content.contents.map(({ title, level, chapter, id }) => ({ title, level, index: this.view.indexes.get(keyOf(this.view.blockAt(id && document.getElementById(`${chapter}~${id}`) || sections[chapter]))) }));
+    }
+
+    /** The browser breaks words at a line's end by the language of the text; without one it takes the interface's. */
+    nameLanguage(declared) {
+        const { blocks } = this.view, middle = blocks.length >> 1;
+        this.text.lang = guessLanguage(blocks.slice(middle, middle + 60).map(block => block.textContent).join(' '), declared);
     }
 
     get shown() { return !this.pages ? 'text' : this.textless ? 'original' : settings.pdf; }

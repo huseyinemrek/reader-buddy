@@ -89,6 +89,16 @@ export function installFootnotes(root, { signal } = {}) {
     return () => root.removeEventListener('click', onClick, { capture: true });
 }
 
+/** A list's number stands just before its item, so a first line pulled back would lie on it: the whole item moves back instead. */
+export function clearMarkers(root) {
+    for (const item of root.querySelectorAll('li')) {   // one after another: an inner item inherits what its outer one is given here
+        const style = getComputedStyle(item), indent = parseFloat(style.textIndent);
+        if (!(indent < 0) || style.listStyleType === 'none' || style.listStylePosition !== 'outside') continue;
+        item.style.setProperty('margin-inline-start', `${(parseFloat(style.marginInlineStart) + indent) / parseFloat(style.fontSize)}em`, 'important');
+        item.style.setProperty('text-indent', '0', 'important');
+    }
+}
+
 function markImageBlocks(section) {
     for (const element of section.querySelectorAll('div, p, figure')) {
         if (!element.textContent.trim() && element.querySelectorAll('img').length === 1 && !element.querySelector('svg, hr, table')) element.dataset.readerImageBlock = '';

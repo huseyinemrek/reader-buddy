@@ -1251,6 +1251,13 @@ button.pdf-zoom-btn.active {
 .epub .chapter :not(img, svg, svg *) { line-height: inherit !important; }
 .epub .chapter { margin: 0 !important; padding: 0 !important; width: auto !important; max-width: none !important; font-size: 1em !important; }
 :root:not([data-font="book"]) .epub .chapter :not(pre, code, kbd, samp, tt, svg *) { font-family: inherit !important; }
+.epub { overflow-wrap: break-word; hyphens: auto; }
+.epub :is(pre, code, kbd, samp, tt) { hyphens: manual; }
+.epub pre { white-space: pre-wrap; }
+/* Many books give their cells no room, and the words of two columns then touch. */
+.epub :is(td, th) { padding: .45em .7em; }
+.epub :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
+.epub figure { break-inside: avoid; }
 .epub .leaf + .leaf { padding-top: 3em !important; }
 .epub img, .epub svg { max-width: 100%; height: auto; }
 .epub table { display: block; max-width: 100%; overflow-x: auto; }

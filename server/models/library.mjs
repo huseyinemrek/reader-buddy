@@ -75,6 +75,7 @@ export class Library {
         const epub = await this.epubOf(book);
         return {
             format: 'epub',
+            language: epub.language,
             contents: epub.contents,
             missing: epub.missing,
             direction: epub.direction,

@@ -1,4 +1,4 @@
-.document { overflow-wrap: break-word; hyphens: auto; }
+.document { overflow-wrap: break-word; hyphens: auto; } .document :is(pre, code) { hyphens: manual; }
 .document .leaf + .leaf { break-before: page; margin-top: 3em; }
 .document p { margin: 0; margin-block-start: var(--paragraph, 0); }
 .document p.entry, .document p.entry > a { display: flex; gap: .4em; align-items: baseline; color: inherit; text-decoration: none; flex: 1; } .document .dots { flex: 1; min-width: 1em; border-bottom: .12em dotted currentColor; opacity: .45; }
