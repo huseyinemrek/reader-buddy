@@ -130,10 +130,12 @@ export class Aloud {
     /** Opens on hover, keyboard focus, or 500ms touch long-press; closes 400ms after leaving. */
     bindPanel(signal) {
         let timer = 0, longPress = 0, pressOpened = false, selectByPointer = false;
+        this.panel.inert = true;
         const setOpen = open => {
             clearTimeout(timer);
             if (open && !this.panel.classList.contains('open')) void this.loadVoices(this.reader.place?.index || 0);
             this.panel.classList.toggle('open', open);
+            this.panel.inert = !open;
             this.toggle.setAttribute('aria-expanded', String(open));
         };
         this.setPanelOpen = setOpen;
@@ -220,7 +222,12 @@ export class Aloud {
             ? (this.voicesLoading ||= this.speech.voices().catch(() => { this.voicesLoading = null; return []; }))
             : (serverVoicesCache ||= this.speech.voices().catch(() => { serverVoicesCache = null; return []; }));
         const { blocks } = this.reader.view, sample = blocks.slice(index, index + 30).map(block => block.textContent).join(' ');
-        this.language = guessLanguage(sample, blocks[index]?.closest('[lang]')?.lang) || 'tr';
+        const nextLanguage = guessLanguage(sample, blocks[index]?.closest('[lang]')?.lang) || 'tr';
+        if (this.voicesLoaded && this.language === nextLanguage && this.voice.options.length) {
+            this.updateSpeechHint();
+            return this.voice.value;
+        }
+        this.language = nextLanguage;
         this.serverList = await load;
         if (globalThis.speechSynthesis && !globalThis.speechSynthesis.getVoices().length) {
             await new Promise(resolve => {

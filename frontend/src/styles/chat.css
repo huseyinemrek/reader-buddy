@@ -17,6 +17,7 @@
     visibility: hidden;
     transform: translateX(calc(100% + 48px));
     transition: transform .25s ease, visibility .25s, width .2s ease;
+    will-change: transform;
     overflow: visible;
     overscroll-behavior: contain;
     z-index: 125;

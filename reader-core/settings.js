@@ -93,8 +93,16 @@ export function panel(changed, { pdf = false, bookId = '', bookTitle = '', getPa
         h('label', {}, icon('display'), ' ', t('settings.thisDevice'), ' ', h('span', { class: 'device-settings-label' }, deviceInfo.name)),
         h('small', { role: 'status' }, t('settings.deviceCookieNote')));
 
-    const themeSlot = h('div');
-    const drawThemes = () => themeSlot.replaceChildren(themes(values => { changed(values); sync(); }));
+    const setPressed = (btn, active) => {
+        const flag = String(active);
+        if (btn.getAttribute('aria-pressed') !== flag) btn.setAttribute('aria-pressed', flag);
+        btn.classList.toggle('active', active);
+    };
+    const themeGroup = themes(values => { changed(values); sync(); });
+    const themeButtons = THEMES.map((entry, i) => [entry, themeGroup.querySelectorAll('.theme-btn')[i]]);
+    const syncThemes = () => {
+        for (const [entry, btn] of themeButtons) setPressed(btn, isThemeActive(entry));
+    };
 
     const modeScroll = h('button', { type: 'button', class: 'mode-btn', 'data-mode': 'scroll', onclick: () => { if (settings.mode !== 'scroll') { changed({ mode: 'scroll' }); sync(); } } }, icon('scroll'), ' ', t('settings.modeScroll'));
     const modePaged = h('button', { type: 'button', class: 'mode-btn', 'data-mode': 'paged', onclick: () => { if (settings.mode !== 'paged') { changed({ mode: 'paged' }); sync(); } } }, icon('bookOpen'), ' ', t('settings.modePaged'));
@@ -130,7 +138,7 @@ export function panel(changed, { pdf = false, bookId = '', bookTitle = '', getPa
     const colorGroups = COLORS.map(([name, labelKey]) => {
         const input = colorInputs[name] = h('input', {
             type: 'color', 'aria-label': t(labelKey), value: settings[name],
-            oninput: event => { changed({ [name]: event.target.value, ...(name === 'side' ? {} : { original: false }) }); drawThemes(); }
+            oninput: event => { changed({ [name]: event.target.value, ...(name === 'side' ? {} : { original: false }) }); syncThemes(); }
         });
         return h('div', { class: 'setting-group' }, h('label', {}, t(labelKey)), h('div', { class: 'color-picker-wrapper' }, input));
     });
@@ -175,25 +183,22 @@ export function panel(changed, { pdf = false, bookId = '', bookTitle = '', getPa
         onDelete && h('button', { type: 'button', class: 'settings-action settings-delete', onclick: deleteBook }, icon('trash'), h('span', {}, t('settings.deleteBook')))
     ];
 
-    box.append(...[linkReturn, deviceBox, themeSlot, h('hr'), modeGroup, alignGroup, pdfGroup, pdfTextSection, h('hr'), ...colorGroups, h('hr'), fontGroup, ...sliderGroups, h('hr'), ...actionButtons].filter(Boolean));
+    box.append(...[linkReturn, deviceBox, themeGroup, h('hr'), modeGroup, alignGroup, pdfGroup, pdfTextSection, h('hr'), ...colorGroups, h('hr'), fontGroup, ...sliderGroups, h('hr'), ...actionButtons].filter(Boolean));
 
     function sync() {
-        drawThemes();
-        modeScroll.classList.toggle('active', settings.mode !== 'paged');
-        modeScroll.setAttribute('aria-pressed', String(settings.mode !== 'paged'));
-        modePaged.classList.toggle('active', settings.mode === 'paged');
-        modePaged.setAttribute('aria-pressed', String(settings.mode === 'paged'));
-        for (const btn of alignButtons) {
-            const on = btn.dataset.textAlign === settings.align;
-            btn.classList.toggle('active', on);
-            btn.setAttribute('aria-pressed', String(on));
+        syncThemes();
+        setPressed(modeScroll, settings.mode !== 'paged');
+        setPressed(modePaged, settings.mode === 'paged');
+        for (const btn of alignButtons) setPressed(btn, btn.dataset.textAlign === settings.align);
+        if (pdfSelect && pdfSelect.value !== settings.pdf) pdfSelect.value = settings.pdf;
+        for (const [name, input] of Object.entries(colorInputs)) {
+            if (input.value !== settings[name]) input.value = settings[name];
         }
-        if (pdfSelect) pdfSelect.value = settings.pdf;
-        for (const [name, input] of Object.entries(colorInputs)) input.value = settings[name];
-        fontSelect.value = settings.font;
+        if (fontSelect.value !== settings.font) fontSelect.value = settings.font;
         for (const [name, { input, out, step, unit }] of Object.entries(sliderControls)) {
-            input.value = String(settings[name]);
-            out.textContent = formatSlider(settings[name], step, unit);
+            const value = String(settings[name]), label = formatSlider(settings[name], step, unit);
+            if (input.value !== value) input.value = value;
+            if (out.textContent !== label) out.textContent = label;
         }
     }
     sync();

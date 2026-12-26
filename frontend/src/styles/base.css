@@ -47,7 +47,7 @@
 }
 
 /* Reader colors always follow settings.js, never the library theme. */
-body:has(.reader) {
+body.reading {
     --paper: var(--side); --sheet: var(--page); --surface: var(--page); --input-bg: var(--side);
     --text: var(--ink);
     --soft: color-mix(in srgb, var(--ink) 68%, var(--page));
@@ -55,7 +55,7 @@ body:has(.reader) {
     --accent: var(--ink); --on-accent: var(--page);
     background: var(--side); color: var(--ink);
 }
-:root[data-shade="light"] body:has(.reader) { --accent: #7a2e2a; --on-accent: #fdf6ea; --hit: #f2cf7a; }
+:root[data-shade="light"] body.reading { --accent: #7a2e2a; --on-accent: #fdf6ea; --hit: #f2cf7a; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -140,8 +140,8 @@ dialog.side .sheet { height: 100%; overflow-y: auto; overscroll-behavior: contai
     background: var(--primary); color: var(--on-primary); font: 600 .8125rem/1.2 var(--ui); white-space: nowrap;
 }
 #toast button:hover { background: var(--primary-hover); }
-body:has(.reader) #toast { background: var(--ink); color: var(--paper); border-color: var(--rule); }
-body:has(.reader) #toast button { background: transparent; color: inherit; padding: 0; text-decoration: underline; }
+body.reading #toast { background: var(--ink); color: var(--paper); border-color: var(--rule); }
+body.reading #toast button { background: transparent; color: inherit; padding: 0; text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 
 /* Terms and privacy (/terms). */

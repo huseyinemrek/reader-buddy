@@ -50,10 +50,15 @@ test('contents, search, a note and a bookmark in a PDF', { skip }, async t => {
     const { page, add, read, settled, click, where, call, problems } = await openSite(t, 390), book = await add('x.pdf', makePdf(PAGES.map(lines => lines.map(([text, ...more], i) => [i === 20 ? `${text}!` : text, ...more]))));
     await read(book);
     await page.waitForFunction(() => document.querySelector('.where').textContent.includes('1 / 12'));   // a book not yet begun says so too
+    assert.equal(await page.$eval('.toc-sidebar', el => el.inert), true);
     await click('İçindekiler');
+    assert.equal(await page.$eval('.toc-sidebar', el => el.inert), false);
     await page.evaluate(() => [...document.querySelectorAll('.contents button')].find(button => /Part 7/u.test(button.textContent)).click());
+    assert.equal(await page.$eval('.toc-sidebar', el => el.inert), true);
+    assert.equal(await page.$eval('.link-return-toast', el => el.hidden), false);
     await settled();
     assert.match(await where(), /Part 7 {2}· {2}7 \/ 12/u);
+    await page.waitForFunction(() => document.querySelector('.link-return-toast').hidden && !document.querySelector('.link-return-setting').hidden, { timeout: 6000 });
     await page.waitForFunction(() => { const sheet = document.querySelectorAll('.printed')[6], own = sheet.getBoundingClientRect(), box = document.querySelector('.originals').getBoundingClientRect(), image = sheet.firstChild; return own.top < box.bottom && own.bottom > box.top && image.complete && image.naturalWidth > 0; }, { timeout: 5000 });   // the page being read is the one shown
     await page.keyboard.down('Control'); await page.keyboard.press('f'); await page.keyboard.up('Control');
     await page.type('.book-search input', '9-20 THE LAMP');
@@ -136,14 +141,14 @@ test('a book cannot run anything', { skip }, async t => {
 
 test("a publisher's book keeps its own look, its language, and room for the numbers of its lists", { skip }, async t => {
     const { page, add, read, problems } = await openSite(t);
-    await read(await add('x.html', Buffer.from(`<html><head><title>Kitap</title><style>.back { margin-left: 50pt; text-indent: -50pt } .out { margin-left: 30px; text-indent: -30px }</style></head><body><h2>The first part</h2>
+    await read(await add('x.html', Buffer.from(`<html><head><title>Kitap</title><style>p { hyphens: auto } .back { margin-left: 50pt; text-indent: -50pt } .out { margin-left: 30px; text-indent: -30px }</style></head><body><h2>The first part</h2>
         <ol><li>One</li><li class="back">PART II of the book and what is in it<ol><li>Inner</li></ol></li></ol><p class="out">${'It was the best of times and it was the worst of times. '.repeat(20)}</p><table><tr><td>a</td><td>b</td></tr></table></body></html>`)));
     const seen = await page.evaluate(() => {
         const left = element => { const range = document.createRange(); range.selectNodeContents(element); return range.getClientRects()[0].left; }, [one, two, inner] = document.querySelectorAll('.text li'), style = (query, name) => getComputedStyle(document.querySelector(`.text ${query}`))[name];
-        return { language: document.querySelector('.text').lang, weight: style('h2', 'fontWeight'), margin: style('.out', 'marginLeft'), room: parseFloat(style('td', 'paddingLeft')), apart: left(two) - left(one), deeper: left(inner) > left(two) };
+        return { language: document.querySelector('.text').lang, hyphens: style('.out', 'hyphens'), weight: style('h2', 'fontWeight'), margin: style('.out', 'marginLeft'), room: parseFloat(style('td', 'paddingLeft')), apart: left(two) - left(one), deeper: left(inner) > left(two) };
     });
     assert.ok(seen.room > 5); assert.ok(Math.abs(seen.apart) < 1, `the number would lie under the words: ${seen.apart}`);
-    assert.deepEqual([seen.language, seen.weight, seen.margin, seen.deeper], ['en', '700', '30px', true]);
+    assert.deepEqual([seen.language, seen.hyphens, seen.weight, seen.margin, seen.deeper], ['en', 'manual', '700', '30px', true]);
     assert.deepEqual(problems, []);
 });
 

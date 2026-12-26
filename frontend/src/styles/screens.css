@@ -44,8 +44,6 @@
     .nav-hit { top: auto; bottom: 0; }
 
     .sidebar { width: 100vw; max-width: none; }
-    .toc-sidebar { left: -100vw; }
-    .settings-sidebar { right: -100vw; }
 
     .tts-player-card { right: 14px; bottom: 72px; }
     .link-return-toast { right: 14px; bottom: 72px; max-width: calc(100vw - 28px); }

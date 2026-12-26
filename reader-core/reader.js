@@ -22,6 +22,7 @@ export class Reader {
 
     constructor(app, id) {
         this.id = id;
+        document.body.classList.add('reading');
         const { signal } = this.leaving;
         this.text = h('article', { class: 'document text' });
         this.view = new BookView(h('div', { class: 'view', tabindex: '-1' }, this.text), this.text);
@@ -147,8 +148,8 @@ export class Reader {
 
     hasOpenSidebar() { return this.tocSidebar.isOpen() || this.settingsSidebar.isOpen(); }
     closeSidebars() { this.tocSidebar.close(); this.settingsSidebar.close(); }
-    openToc() { chat.close(); this.settingsSidebar.close(); this.showHead(false); this.tocSidebar.open(); }
-    openSettings() { chat.close(); this.tocSidebar.close(); this.showHead(false); this.settingsSidebar.open(); }
+    openToc() { if (chat.opened) chat.close(); this.settingsSidebar.close(); this.showHead(false); this.tocSidebar.open(); }
+    openSettings() { if (chat.opened) chat.close(); this.tocSidebar.close(); this.showHead(false); this.settingsSidebar.open(); }
 
     async open() {
         const { id, view } = this, book = `/books/${id}`, { signal } = this.leaving;
@@ -335,22 +336,23 @@ export class Reader {
     }
     updateReturnUi(showFloating = false) {
         clearTimeout(this.returnTimer);
-        const top = this.trail.at(-1), persistent = this.trail.some(entry => entry.fromContents);
+        const top = this.trail.at(-1);
         this.returnSetting.hidden = !top;
         if (!top) { this.returnToast.hidden = true; return; }
         const suffix = top.page ? ` · ${t('common.page', { page: top.page })}` : '';
-        this.returnLabel.textContent = t(persistent ? 'reader.returnToPreviousPage' : 'reader.returnToReading') + suffix;
+        this.returnLabel.textContent = t(top.fromContents ? 'reader.returnToPreviousPage' : 'reader.returnToReading') + suffix;
         this.returnSettingLabel.textContent = t('reader.returnBeforeLink') + suffix;
         if (showFloating) {
             this.returnToast.hidden = false;
-            if (!persistent) this.returnTimer = setTimeout(() => { this.returnToast.hidden = true; }, 5000);
+            this.returnTimer = setTimeout(() => { this.returnToast.hidden = true; }, 5000);
+        } else {
+            this.returnToast.hidden = true;
         }
     }
     goBack() {
         const entry = this.trail.pop();
         if (entry) this.go(entry.place);
-        this.updateReturnUi(this.trail.some(item => item.fromContents));
-        if (!this.trail.some(item => item.fromContents)) this.returnToast.hidden = true;
+        this.updateReturnUi(this.trail.length > 0);
     }
 
     go(place, { remember, fromContents = false, ...more } = {}) {
@@ -469,6 +471,7 @@ export class Reader {
         this.originals.clearWord();
         this.leaving.abort(); this.endPick(); this.sizes?.disconnect(); this.keeper.close();
         for (const kind of ['found', 'notes', 'hits', 'mark', 'word']) light(kind);
+        document.body.classList.remove('reading');
         delete document.documentElement.dataset.mode;
     }
 }

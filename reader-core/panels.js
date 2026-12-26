@@ -55,11 +55,18 @@ function openModal(titleText, iconName, body, extraCard = '') {
 
 /** Slides a sidebar in and out; when it closes, the keys go back to the book. */
 function sliding(sidebar, reader) {
-    const show = shown => { sidebar.classList.toggle('open', shown); sidebar.setAttribute('aria-hidden', String(!shown)); };
+    sidebar.inert = true;
+    const isOpen = () => sidebar.classList.contains('open');
+    const show = shown => {
+        if (isOpen() === shown) return;
+        sidebar.classList.toggle('open', shown);
+        sidebar.setAttribute('aria-hidden', String(!shown));
+        sidebar.inert = !shown;
+    };
     return {
         open: () => show(true),
-        close: () => { const typing = sidebar.contains(document.activeElement); show(false); if (typing) reader.view.screen.focus({ preventScroll: true }); },
-        isOpen: () => sidebar.classList.contains('open')
+        close: () => { if (!isOpen()) return; const typing = sidebar.contains(document.activeElement); show(false); if (typing) reader.view.screen.focus({ preventScroll: true }); },
+        isOpen
     };
 }
 
@@ -67,6 +74,7 @@ function sliding(sidebar, reader) {
 export function createTocSidebar(reader) {
     const list = h('ul', { class: 'contents toc-list' });
     const empty = h('p', { class: 'toc-empty', hidden: true });
+    const content = h('div', { class: 'toc-content' }, reader.search.list, list, empty);
     let items = [], activeIndex = -1;
 
     const sidebar = h('aside', { class: 'glass-panel sidebar toc-sidebar', 'aria-label': t('reader.toc'), 'aria-hidden': 'true' },
@@ -75,7 +83,7 @@ export function createTocSidebar(reader) {
             h('button', { type: 'button', class: 'close-btn', title: t('common.close'), 'aria-label': t('common.close'), onclick: () => close() }, icon('close'))),
         reader.search.box,
         reader.search.status,
-        h('div', { class: 'toc-content' }, reader.search.list, list, empty));
+        content);
 
     reader.search.onToggle = searching => {
         list.hidden = searching || !items.length;
@@ -112,7 +120,13 @@ export function createTocSidebar(reader) {
     }
 
     const { open: slideIn, close, isOpen } = sliding(sidebar, reader);
-    const open = () => { slideIn(); if (activeIndex >= 0 && !list.hidden) items[activeIndex].btn.scrollIntoView({ block: 'nearest' }); };
+    const open = () => {
+        slideIn();
+        if (activeIndex < 0 || list.hidden) return;
+        const btn = items[activeIndex].btn, top = btn.offsetTop, bottom = top + btn.offsetHeight;
+        if (top < content.scrollTop) content.scrollTop = Math.max(0, top - 16);
+        else if (bottom > content.scrollTop + content.clientHeight) content.scrollTop = bottom - content.clientHeight + 16;
+    };
     return { element: sidebar, open, close, isOpen, fill, updateActive };
 }
 

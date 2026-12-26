@@ -87,14 +87,14 @@
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transition: opacity 0.3s, visibility 0.3s;
-    background: var(--ui-bg);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    transition: opacity 0.2s ease-out, visibility 0.2s;
+    background: rgba(26, 35, 32, 0.96);
     border: 1px solid var(--ui-border);
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
     color: var(--ui-text);
     font-family: var(--ui-font);
+    contain: layout style paint;
+    will-change: opacity;
 }
 
 .head:is(.shown, :focus-within) {
@@ -242,8 +242,7 @@ button.link-return-button:hover {
     bottom: 105px;
     z-index: 50;
     max-width: calc(100vw - 60px);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: rgba(26, 35, 32, 0.96);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3);
 }
 
@@ -261,35 +260,30 @@ button.link-return-button:hover {
     flex-direction: column;
     color: var(--ui-text);
     font-family: var(--ui-font);
-    visibility: hidden;
     color-scheme: dark;
+    contain: layout style paint;
+    will-change: transform;
 }
 
 .toc-sidebar {
-    left: -400px;
+    left: 0;
     border-left: 0;
     border-right: 1px solid var(--ui-border);
-    transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.26s;
+    transform: translate3d(calc(-100% - 48px), 0, 0);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.toc-sidebar.open {
-    left: 0;
-    visibility: visible;
-    transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
-}
+.toc-sidebar.open { transform: translate3d(0, 0, 0); }
 
 .settings-sidebar {
-    right: -400px;
+    right: 0;
     border-right: 0;
     border-left: 1px solid var(--ui-border);
-    transition: right 0.26s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.26s;
+    transform: translate3d(calc(100% + 48px), 0, 0);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.settings-sidebar.open {
-    right: 0;
-    visibility: visible;
-    transition: right 0.26s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
-}
+.settings-sidebar.open { transform: translate3d(0, 0, 0); }
 
 .sidebar-header {
     display: flex;
@@ -363,6 +357,7 @@ button.close-btn:hover {
 }
 
 .toc-content {
+    position: relative;
     padding: 16px 20px 24px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -696,19 +691,19 @@ button.settings-delete { background: #dc2626; border-color: #ef4444; color: #fff
     border-radius: 18px;
     z-index: 150;
     opacity: 0;
-    visibility: hidden;
     pointer-events: none;
-    transform: translateY(8px);
-    transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+    transform: translate3d(0, 8px, 0);
+    transition: opacity 0.18s ease-out, transform 0.18s ease-out;
     box-shadow: 0 15px 40px rgba(0, 0, 0, 0.6);
     font-family: var(--ui-font);
+    contain: layout style paint;
+    will-change: opacity, transform;
 }
 
 .tts-player-card.open {
     opacity: 1;
-    visibility: visible;
     pointer-events: auto;
-    transform: none;
+    transform: translate3d(0, 0, 0);
 }
 
 .tts-row { display: flex; align-items: center; justify-content: space-between; }
@@ -1218,9 +1213,7 @@ button.pdf-zoom-btn.active {
     border-radius: 20px;
     font: 500 0.88rem/1.2 var(--ui-font);
     color: var(--ui-text);
-    background: var(--ui-bg);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: rgba(26, 35, 32, 0.96);
     border: 1px solid var(--ui-border);
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
     z-index: 70;
@@ -1276,11 +1269,10 @@ button.pdf-zoom-btn.active {
 }
 
 .epub .chapter,
-.epub .chapter :not(img, svg, svg *) { line-height: inherit !important; }
+.epub .chapter :not(img, svg, svg *) { line-height: inherit !important; hyphens: manual !important; -webkit-hyphens: manual !important; }
 .epub .chapter { margin: 0 !important; padding: 0 !important; width: auto !important; max-width: none !important; font-size: 1em !important; }
 :root:not([data-font="book"]) .epub .chapter :not(pre, code, kbd, samp, tt, svg *) { font-family: inherit !important; }
-.epub { overflow-wrap: break-word; hyphens: auto; }
-.epub :is(pre, code, kbd, samp, tt) { hyphens: manual; }
+.epub { overflow-wrap: break-word; hyphens: manual; -webkit-hyphens: manual; }
 .epub pre { white-space: pre-wrap; }
 /* Many books give their cells no room, and the words of two columns then touch. */
 .epub :is(td, th) { padding: .45em .7em; }
