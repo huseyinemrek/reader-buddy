@@ -1410,7 +1410,6 @@ const en = {
         littleText: 'There is not enough text within this reading limit. The book is listed by its title.',
         nearby: 'Connections to other books and concepts',
         concepts: 'Concepts',
-        pickConcept: 'Select the concept on the map',
         visualWorking: 'The model is designing a free-form visual for the selected map…',
         visualFailed: 'The free-form visual could not be made.',
         visualScriptError: 'Error in the visual’s script: {message}',

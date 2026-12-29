@@ -171,7 +171,9 @@
 }
 @media (max-width: 880px) {
     #wiki-view { display: block; }
-    #wiki-shelf { display: none; }
+    #wiki-shelf { padding: 16px 16px 0; border: 0; background: none; }
+    #wiki-view.has-map #wiki-shelf, #wiki-shelf > :not(#wiki-library) { display: none; }
+    #wiki-library { margin-bottom: 0; }
     #wiki-mobile-label { display: grid; gap: 7px; padding: 20px 16px 0; font-size: 14px; font-weight: 600; }
 }
 @media (max-width: 768px) {

@@ -126,15 +126,19 @@ function parseSynthesis(answer) {
     return { groups, assigns, courses, maps, series, themes: themes.filter(t => t.summary), editions, links: links.filter(l => l.why) };
 }
 
-const inOneSeries = series => (a, b) => (series || []).some(s => [a, b].every(idx => s.books.some(m => m.book === idx)));
+/** What ties the volumes of one series is followed in reading order by followSeries; ties a model gives here all the same are `noticed` for it. */
+function setApart(links, series) {
+    const within = ({ from, to }) => (series || []).some(s => [from.book, to.book].every(idx => s.books.some(m => m.book === idx)));
+    return { links: links.filter(l => !within(l)), noticed: links.filter(within) };
+}
 const linkPairKey = (a, b) => [refKey(a), refKey(b)].sort().join('/');
 
-function acceptLinks(raw, refs, existing, skip = () => false) {
+function acceptLinks(raw, refs, existing) {
     const seen = new Set(existing.map(l => linkPairKey(l.from, l.to)));
     const out = [];
     for (const l of raw || []) {
         const from = refs.get(l.from), to = refs.get(l.to);
-        if (!from || !to || from.book === to.book || !clean(l.why) || skip(from.book, to.book)) continue;
+        if (!from || !to || from.book === to.book || !clean(l.why)) continue;
         const key = linkPairKey(from, to);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -247,7 +251,7 @@ async function synthesizeFull(documents, run, language) {
         const series = parseSeries(cand.series, documents);
         parsed = {
             groups, series,
-            links: acceptLinks(cand.links, refs, [], inOneSeries(series)),
+            ...setApart(acceptLinks(cand.links, refs, []), series),
             courses: parseCourses(cand.courses, documents),
             themes: parseThemes(cand.themes, refs, series),
             maps: parseNamed(cand.maps, documents),
@@ -259,8 +263,9 @@ async function synthesizeFull(documents, run, language) {
     if (new Set(withConcepts.map(x => x.group)).size > 1) {
         const existing = parsed.links.map(l => [`B${l.from.book}`, `B${l.to.book}`]);
         const moreRaw = await run({ system: MAP_SYSTEM, prompt: critiquePrompt({ existing, books: withConcepts, language }) }, { label: 'critique' });
-        const more = acceptLinks(parseSynthesis(moreRaw).links, refs, parsed.links, (a, b) => groupOf[a] === groupOf[b] || inOneSeries(parsed.series)(a, b)).slice(0, 64);
-        parsed.links.push(...more);
+        const more = setApart(acceptLinks(parseSynthesis(moreRaw).links, refs, [...parsed.links, ...parsed.noticed]).filter(({ from, to }) => groupOf[from.book] !== groupOf[to.book]), parsed.series);
+        parsed.links.push(...more.links.slice(0, 64));
+        parsed.noticed.push(...more.noticed);
     }
     return parsed;
 }
@@ -360,14 +365,14 @@ export async function synthesizeMap({ prevGraph, documents, contentChangedIds = 
                 const assignedNow = new Set(groups.flatMap(g => g.books));
                 for (const i of unassigned) if (!assignedNow.has(i)) (groups[0] ||= { title: say(langCode, 'atlas.all'), books: [] }).books.push(i);
                 const effectiveSeries = continueSeries(remapped.series, parseSeries(cand.series, documents));
-                const links = [...remapped.links, ...acceptLinks(cand.links, refs, remapped.links, inOneSeries(effectiveSeries))];
+                const fresh = setApart(acceptLinks(cand.links, refs, remapped.links), effectiveSeries);
                 graph = {
                     groups: groups.filter(g => g.books.length),
                     courses: cand.courses.length ? parseCourses(cand.courses, documents) : undefined,
                     maps: updateByName(remapped.maps, parseNamed(cand.maps, documents)),
                     series: effectiveSeries,
                     themes: updateByName(remapped.themes, parseThemes(cand.themes, refs, effectiveSeries)),
-                    links, editionPairs: cand.editions, mode: 'incremental'
+                    links: [...remapped.links, ...fresh.links], noticed: fresh.noticed, editionPairs: cand.editions, mode: 'incremental'
                 };
             }
         }
@@ -375,7 +380,9 @@ export async function synthesizeMap({ prevGraph, documents, contentChangedIds = 
 
     const changedIds = new Set([...contentChangedIds, ...wikiChangedIds, ...documents.map(d => d.id).filter(id => !prevIds.has(id))]);
     await alignEditions({ documents, graph, previous: prevGraph?.editionPairs || [], changedIds, loadSources, addNote, run: countedRun, language: lang });
-    const seriesMissing = await followSeries({ documents, graph, changedIds, limit: seriesLimit, language: lang, report: reportSeries, run: countedRun });
+    const { noticed } = graph;
+    delete graph.noticed;
+    const seriesMissing = await followSeries({ documents, graph, noticed, changedIds, limit: seriesLimit, language: lang, report: reportSeries, run: countedRun });
     if (calls && ['noop', 'prune'].includes(graph.mode)) graph.mode = 'incremental';
 
     if (graph.mode === 'full' || graph.courses) {

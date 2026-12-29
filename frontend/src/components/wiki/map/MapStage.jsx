@@ -7,11 +7,11 @@ import { constellationLayout, editionLayout, expandedNeighborhood, flowLayout, i
 import { searchEntries } from '../../../../../reader-core/map/search.js';
 import { bookTies, pairKey, strongestFirst, strongestTies } from '../../../../../reader-core/map/ties.js';
 import { Icon } from '../../layout/Icon.jsx';
-import { formatExplanation } from './DetailCard.jsx';
 import { EditionBoard } from './EditionBoard.jsx';
 import { MetroBoard } from './MetroBoard.jsx';
+import { TieCard } from './TieCard.jsx';
 
-export function MapStage({ mapData, storyArcs, fullGraph, selected, onSelect, onOpenDetail, includeEntries, onToggleEntries, shared, onToggleShared, spoilerOn, onToggleSpoiler }) {
+export function MapStage({ mapData, storyArcs, graph, fullGraph, selected, onSelect, onOpenDetail, includeEntries, onToggleEntries, shared, onToggleShared, spoilerOn, onToggleSpoiler }) {
     const { entries, mapGroups, edgeMeta } = mapData;
     const shellRef = useRef(null), panRef = useRef(null), hudRef = useRef(null), netRef = useRef(null), layoutsRef = useRef(new Map());
     const metroScrollRef = useRef({ left: 0, top: 0 });
@@ -88,20 +88,25 @@ export function MapStage({ mapData, storyArcs, fullGraph, selected, onSelect, on
 
     const openTie = useCallback((a, b, box) => {
         if (!a) { setTieCard(null); return; }
-        const meta = edgeMeta.get(pairKey(a.id, b.id));
-        if (!meta) return;
-        const others = [...edgeMeta.entries()]
-            .filter(([key, m]) => key !== pairKey(a.id, b.id) && m.link && ((m.link.from?.book === a.bookIndex && m.link.to?.book === b.bookIndex) || (m.link.from?.book === b.bookIndex && m.link.to?.book === a.bookIndex)))
-            .map(([, m]) => m);
+        const link = edgeMeta.get(pairKey(a.id, b.id))?.link;
+        if (!link) return;
         const wide = panRef.current?.clientWidth || stageW, high = panRef.current?.clientHeight || 520;
         const width = Math.min(340, wide - 24), below = box.y1 + box.y2 < high;
         setTieCard({
-            a, b, meta, others: others.slice(0, 12),
+            link,
             style: { width: `${width}px`, left: `${Math.max(12, Math.min(wide - width - 12, (box.x1 + box.x2 - width) / 2))}px`, ...(below ? { top: `${box.y2 + 8}px`, maxHeight: `${Math.max(120, high - box.y2 - 20)}px` } : { bottom: `${high - box.y1 + 8}px`, maxHeight: `${Math.max(120, box.y1 - 20)}px` }) }
         });
     }, [edgeMeta, stageW]);
 
     const closeTie = useCallback(() => { setTieCard(null); netRef.current?.letGo(); }, []);
+    const leaveTie = () => { closeTie(); panRef.current?.querySelector('.wiki-net')?.focus({ preventScroll: true }); };
+    const look = item => { closeTie(); setPage(0); onSelect(item); };
+    /** The text stands below the map, which a full screen hides. As one ends, the browser scrolls the page back to where it was, a frame later. */
+    const read = async item => {
+        closeTie();
+        if (full) { await toggleFull(); await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); }
+        onOpenDetail(item);
+    };
 
     const handlersRef = useRef({});
     handlersRef.current = {
@@ -110,9 +115,9 @@ export function MapStage({ mapData, storyArcs, fullGraph, selected, onSelect, on
             const kind = t(item.kind === 'book' ? 'wikiMap.book' : item.kind === 'theme' ? 'wikiMap.theme' : item.kind === 'wiki' ? 'wikiMap.wikiEntry' : 'atlas.concept');
             setHoverText(`${item.title} · ${kind} · ${t('atlas.linkCount', { count: item.links.size })}`);
         },
-        focus: item => { if (!item) { setPage(0); onSelect(null); } else { setPage(0); onSelect(item); } },
-        click: item => { setPage(0); onSelect(item === selected ? null : item); },
-        open: item => onOpenDetail(item),
+        focus: item => look(item || null),
+        click: item => look(item === selected ? null : item),
+        open: item => void read(item),
         tie: openTie,
         zoom: (pct, atStart, atEnd) => setZoomInfo({ pct, atStart, atEnd }),
         hudBoxes: (W, H) => {
@@ -231,7 +236,7 @@ export function MapStage({ mapData, storyArcs, fullGraph, selected, onSelect, on
             className={`wiki-map-shell${full ? ' is-full' : ''}`}
             onKeyDown={e => {
                 if (e.key !== 'Escape') return;
-                if (tieCard) { closeTie(); e.stopPropagation(); }
+                if (tieCard) { leaveTie(); e.stopPropagation(); }
                 else if (selected) { onSelect(null); e.stopPropagation(); }
                 else if (full) { void toggleFull(); e.stopPropagation(); }
             }}
@@ -269,7 +274,7 @@ export function MapStage({ mapData, storyArcs, fullGraph, selected, onSelect, on
                         </button>
                     )}
                     {selected && <button type="button" onClick={() => { onSelect(null); setPage(0); }}>{t('wiki.overview')}</button>}
-                    {selected && <button type="button" className="wiki-map-open" onClick={() => onOpenDetail(selected)}>{t('wikiMap.toText')}</button>}
+                    {selected && <button type="button" className="wiki-map-open" onClick={() => void read(selected)}>{t('wikiMap.toText')}</button>}
                 </div>
 
                 <div ref={panRef} className={`wiki-pan${isMetro ? ' is-metro' : ''}${isPaired ? ' is-comparing' : ''}`}>
@@ -288,35 +293,16 @@ export function MapStage({ mapData, storyArcs, fullGraph, selected, onSelect, on
                             categoryVal={category}
                             zoom={activeMetroZoom}
                             selectedId={selected?.id}
-                            onPickStop={entry => { onSelect(entry); onOpenDetail(entry); }}
+                            onPickStop={entry => void read(entry)}
                             onFocusBook={book => { setLayoutMode('constellation'); onSelect(book); }}
                             onHoverText={setHoverText}
                         />
                     )}
                     {isPaired && (
-                        <EditionBoard nodes={filtered.nodes} width={stageW} zoom={pairZoom} shared={shared} onSelect={onSelect} onOpen={onOpenDetail} />
+                        <EditionBoard nodes={filtered.nodes} width={stageW} zoom={pairZoom} shared={shared} onSelect={onSelect} onOpen={entry => void read(entry)} />
                     )}
                     {tieCard && (
-                        <section className="wiki-tie-card" style={tieCard.style} aria-label={t('wikiMap.tie')}>
-                            <button type="button" className="wiki-tie-close" aria-label={t('common.close')} onClick={closeTie}>×</button>
-                            <h4>{tieCard.meta.relation || `${tieCard.a.title} ↔ ${tieCard.b.title}`}</h4>
-                            <p className="wiki-tie-why">{formatExplanation(tieCard.meta.why, fullGraph)}</p>
-                            {tieCard.others.length > 0 && (
-                                <details>
-                                    <summary>{t('wikiMap.moreTies', { count: tieCard.others.length })}</summary>
-                                    {tieCard.others.map((o, idx) => (
-                                        <button key={idx} type="button" className="wiki-tie-other" onClick={() => {
-                                            const id = o.link ? (mapData.resolveNodeId(o.link.from) ?? mapData.resolveNodeId(o.link.to)) : null;
-                                            closeTie();
-                                            onSelect((id != null && entries[id]) || tieCard.a);
-                                        }}>
-                                            {o.relation || t('wikiMap.tie')}
-                                            <small>{formatExplanation(o.why, fullGraph)}</small>
-                                        </button>
-                                    ))}
-                                </details>
-                            )}
-                        </section>
+                        <TieCard link={tieCard.link} style={tieCard.style} graph={graph} fullGraph={fullGraph} mapData={mapData} onClose={leaveTie} onSelect={look} />
                     )}
                 </div>
 

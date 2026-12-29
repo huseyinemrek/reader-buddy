@@ -132,6 +132,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `edge-speech.js` Asks Microsoft Edge's voices directly, from an Edge page or from the extension: other browsers are refused.
 - `epub.js` An EPUB or HTML book's chapters as sanitized reader sections, built across frames without blocking the UI.
 - `fold.js` Text as a search compares it: case, accents, ligatures, curly quotes, dashes and runs of white space make no difference.
+- `formulas.js` Fit display math to the reader's column without changing the source formula or its LaTeX.
 - `hands.js` Turning pages with the keyboard, the wheel and a finger/mouse drag, selection popup, and the hiding top bar.
 - `kinds.js` Book kind rules shared by the browser and the server.
 - `map/draw.js` Canvas 2D renderer for the library map network: glows, Path2D edge batches, nodes, labels, and tie pills.
@@ -139,6 +140,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `map/graph.js` Graph model builder: node/edge entries, context map partitioning, cross-map jumps, and story-arc swimlanes.
 - `map/interact.js` Interaction and camera controller for the library map canvas: pan, zoom, pinch, focus ring glides, keyboard nav, and clean teardown.
 - `map/layout.js` Pure layout algorithms for the library map: ring slots, edition alignment, constellation (grid-accelerated), and reading flow.
+- `map/links.js` What the ties of a map node say: both ends with their book, place and words, the relation, and why they are tied.
 - `map/search.js` Ranked search across library map entries using shared text folding.
 - `map/series.js` Shared series grouping and heading helpers for the library map.
 - `map/ties.js` Strength calculations for edges and neighbor ordering in the library map.
@@ -208,12 +210,14 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `src/components/wiki/WikiHost.jsx` Thin React host that mounts the imperative reader-core Wiki workspace.
 - `src/components/wiki/map/DetailCard.jsx` Detail card for a selected book, concept note, wiki entry, or theme in the Library Map.
 - `src/components/wiki/map/EditionBoard.jsx` Parallel side-by-side comparison board for two editions/translations of the same work.
+- `src/components/wiki/map/LinkRow.jsx` One tie of the Library Map in words: where it stands, what it leads to, the relation, and why.
 - `src/components/wiki/map/MapDrawers.jsx` Utility drawers (saved versions, audit, vault search/export), full topic index, and sandboxed experimental visual panel.
 - `src/components/wiki/map/MapSettings.jsx` Collapsible production drawer for the Library Map: account/model picker (with live switch), language, context mode, 1-click full library classification, series/book checklist selection, and start/rebuild/stop/delete actions.
 - `src/components/wiki/map/MapShelf.jsx` The shelf of the wiki beside the library map: the same list, each of its books leading to its wiki.
 - `src/components/wiki/map/MapStage.jsx` Main interactive stage of the Library Map: toolbar, canvas network/flow, metro swimlanes, edition comparison, tie card, HUD, and legend.
 - `src/components/wiki/map/MetroBoard.jsx` Story-arc / theme swimlanes board: books in reading order as columns, continuous arcs as rows.
 - `src/components/wiki/map/SpoilerBar.jsx` What the spoiler limit hides, and the per-series reading-position scrubber bar.
+- `src/components/wiki/map/TieCard.jsx` What a tie of the Library Map means, beside its line: why, its two ends, and the other ties of the same two books.
 - `src/components/wiki/map/useMapData.js` Data, polling, snapshot, spoiler-override, and vault actions hook for the Library Map page.
 - `src/hooks/characterFaces.js` Shared character portrait metadata helpers and blob-URL face frame cache.
 - `src/hooks/characterVoice.js` Pure character speech helpers: markdown stripping, sentence chunking, mouth envelope, and voice selection.

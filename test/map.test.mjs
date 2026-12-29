@@ -12,9 +12,11 @@ import { openMap } from '../server/models/map.mjs';
 import { importMap } from '../server/services/import/map.mjs';
 import { classifyBatch } from '../ai/map/classify.mjs';
 import { alignEditions, findPassages } from '../ai/map/editions.mjs';
+import { synthesizeMap } from '../ai/map/synthesize.mjs';
 import { enforceVisualSandbox, generateVisualMap } from '../ai/map/visual.mjs';
 import { filterMapForSpoilers, seriesProgress } from '../reader-core/map/filter.js';
 import { buildMapEntries, buildStoryArcLanes, computeContextMaps, sliceGraphToMap } from '../reader-core/map/graph.js';
+import { byBook, endOf, explained, linksOf, othersBetween } from '../reader-core/map/links.js';
 import { constellationLayout, editionLayout, expandedNeighborhood, flowLayout } from '../reader-core/map/layout.js';
 import { searchEntries } from '../reader-core/map/search.js';
 import { bookTies, strongestFirst, strongestTies } from '../reader-core/map/ties.js';
@@ -204,6 +206,26 @@ test('alignEditions handles empty inventory, follow-up non-match, and counterpar
     assert.equal(g2.links.some(l => l.editionMatch && l.relation === 'Counterpart in the same work'), true);
 });
 
+test('ties between volumes that the first look gives are judged by the series step, links before threads', async () => {
+    const note = (title, section) => ({ title, text: `${title} is seen.`, quote: title, pos: { section, sectionChar: 0 } });
+    const documents = ['Saga 1', 'Saga 2', 'Atlas'].map((title, i) => ({ id: `b${i}`, title, kind: 'fiction', wikiEntries: [], themes: [], notes: [note(`Lamp ${i}`, 0), note(`Door ${i}`, 1)] }));
+    const answers = {
+        synthesis: '@group All | B0; B1; B2\n@series Saga | B0:1; B1:2\n@link B0N0 | B1N0 | returns\nThe lamp is back.\n@link B0N1 | B2N1 | drawn\nThe door is on the map.\n@theme Light | B0N0; B1N0\nIt stays.\n@end',
+        'series-Saga-1': '@link B0N0 | B1N1 | the lamp | lights the way\nThe lamp shows the door.\n@link B0N1 | B1N1 | the door | opened\nThe door opens.\n@thread Doors | B0N1; B1N1\nThey open.\n@thread T0 | B1N1\nIt still burns.\n@end',
+        'series-more-Saga-1': '@end'
+    };
+    const asked = {}, run = async ({ prompt }, { label }) => { asked[label] = prompt; return answers[label]; };
+    const graph = await synthesizeMap({ documents, language: 'English', langCode: 'en', run });
+
+    assert.deepEqual(Object.keys(asked), Object.keys(answers));
+    assert.match(asked['series-Saga-1'], /^NOTICED PAIRS: B0N0-B1N0$/mu, 'what the first look found between the volumes is asked about, not lost');
+    assert.match(asked['series-Saga-1'], /^KNOWN PAIRS: none$/mu);
+    assert.deepEqual(graph.links.map(({ from, to, relation }) => [from.book, from.note, to.book, to.note, relation]), [[0, 1, 2, 1, 'drawn'], [0, 0, 1, 1, 'lights the way'], [0, 1, 1, 1, 'opened']], 'the series step alone decides them');
+    assert.deepEqual(graph.themes.map(({ title, refs }) => [title, refs.length]), [['Light', 3], ['Doors', 2]]);
+    assert.ok(!('noticed' in graph));
+    for (const id of asked['series-Saga-1'].match(/\bB\d+[A-Z]\d+\b/gu)) assert.match(id, /[NW]/u, 'only ids that passages have');
+});
+
 test('enforceVisualSandbox strips external CSP outside scripts and generateVisualMap filters spoilers', async () => {
     const raw = '<html><head><meta http-equiv="Content-Security-Policy" content="default-src *"><script>const x = "<meta http-equiv=\\"Content-Security-Policy\\">";</script></head><body><svg width="10" height="10"></svg></body></html>';
     const safe = enforceVisualSandbox(raw, 'Demo', 'tr');
@@ -268,6 +290,39 @@ test('reader-core search, ties, context maps, spoiler filter, neighborhood, and 
     ];
     assert.equal(editionLayout(edNodes, 800).matches, 1);
     assert.equal(seriesProgress([{ progress: 100, finishedAt: 10 }, { progress: 40, read: 20 }]).index, 1);
+});
+
+test('the ties of a node keep every relation, place and reason, also where one pair of nodes has several', () => {
+    const note = (title, text, section, more = {}) => ({ title, text, quote: 'q', pos: { section, sectionChar: 0 }, ...more });
+    const graph = {
+        groups: [{ title: 'Saga', books: [0, 1] }], maps: [], series: [], editionPairs: [], themes: [],
+        documents: [
+            { id: 'b1', title: 'Saga 1', notes: [note('Lamp', 'It burns.', 4), note('Door', 'It opens.', 1), note('Rain', 'It falls.', 2)], links: [{ from: 0, to: 2, relation: 'drowned by', why: 'The rain puts it out.' }, { from: 1, to: 0, relation: 'lit by', why: 'It stands beside B0N1.' }] },
+            { id: 'b2', title: 'Saga 2', notes: [note('Old lamp', 'It is found.', 6, { articleId: 9 }), note('Rain', 'It is back.', 0)], links: [] }
+        ],
+        links: [
+            { from: { book: 0, note: 0 }, to: { book: 1, note: 0 }, relation: 'found again', why: 'B0N0 is B1N0.' },
+            { from: { book: 1, note: 0 }, to: { book: 0, note: 0 }, relation: 'explained', why: 'Its owner is named.' },
+            { from: { book: 1, note: 1 }, to: { book: 0, note: 1 }, relation: 'closes', why: 'The wind.' }
+        ],
+        wikiEntries: [{ id: 9, bookId: 'b2', bookIds: ['b2'], title: 'The Lamp', excerpt: 'An [[old lamp|lamp]].', articleIndex: 0, pos: { section: 3 } }]
+    };
+    const map = buildMapEntries({ ...graph, includeEntries: true }), node = (book, i) => map.entries[map.resolveNodeId({ book, note: i })];
+    const said = rows => rows.map(({ own, end, relation, why }) => [own?.title, end.title, end.place, relation, explained(why, graph)]);
+
+    const lamp = linksOf(node(0, 0), graph, map);
+    assert.deepEqual(said(lamp.across), [['Lamp', 'Old lamp', 'Bölüm 7', 'found again', '“Lamp” is “Old lamp”.'], ['Lamp', 'Old lamp', 'Bölüm 7', 'explained', 'Its owner is named.']]);
+    assert.deepEqual(said(lamp.local), [['Lamp', 'Door', 'Bölüm 2', 'lit by', 'It stands beside “Door”.'], ['Lamp', 'Rain', 'Bölüm 3', 'drowned by', 'The rain puts it out.']]);
+    assert.equal(lamp.across[0].end.article, 'The Lamp', 'the page the note belongs to, under its own name');
+    assert.deepEqual(said(linksOf(node(0, 2), graph, map).across), [[undefined, 'Rain', 'Bölüm 1', 'Ortak kavram', 'It is back.']], 'a shared concept says what the other book says');
+
+    const book = linksOf(map.entries[0], graph, map).across;
+    assert.deepEqual(book.map(({ own, end, relation }) => [own.title, end.title, relation]), [['Lamp', 'Old lamp', 'found again'], ['Lamp', 'Old lamp', 'explained'], ['Door', 'Rain', 'closes']]);
+    assert.deepEqual(byBook(book).map(({ doc, rows }) => [doc.title, rows.length]), [['Saga 2', 3]]);
+    assert.deepEqual(othersBetween(graph.links[0], graph).map(({ relation }) => relation), ['explained', 'closes']);
+
+    const books = buildMapEntries({ ...graph, includeEntries: false });
+    assert.deepEqual([endOf(graph.links[0].to, graph, books)].map(({ node: own, title }) => [own.kind, title]), [['book', 'Old lamp']], 'while the concepts are hidden the book stands for them');
 });
 
 test('layout computation stays responsive for 300 books and 900 nodes', () => {

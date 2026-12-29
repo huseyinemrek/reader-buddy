@@ -3,6 +3,7 @@
 import { settings } from './settings.js';
 import { fold, unfold } from './fold.js';
 import { fitPagedObjects, revealObjectTarget, unwrapObjects } from './objects.js';
+import { fitFormulas } from './formulas.js';
 import { follows, letterAt, light, rangeOf } from './text.js';
 
 /** Enough of a quotation to know it by. */
@@ -43,7 +44,7 @@ export class BookView {
         const from = this.blocks.findIndex(element => leaf.contains(element)), last = this.blocks.findLastIndex(element => leaf.contains(element));
         this.range = [Math.max(0, from), last + 1 || this.blocks.length];   // the paragraphs of this page
         leaf.classList.add('shown-leaf');
-        if (this.single) this.layOutWays(0.8 * this.screen.clientHeight);
+        if (this.single) this.layOutSheet();
     }
     /** Whether the page on the screen ends here, in the direction of `by`. */
     atEdge(by, screen = this.screen) {
@@ -128,11 +129,20 @@ export class BookView {
         else if (this.single && this.atEdge(by)) this.turnLeaf(by);
         else screen.scrollBy({ top: by * (screen.clientHeight - 60), behavior: 'smooth' });
     }
+    layOutSheet() {
+        if (this.pdf) fitFormulas(this.single ? this.leaf : this.text);
+        this.layOutWays(0.8 * this.screen.clientHeight);
+    }
     layOut() {
         const { screen, text } = this;
         document.documentElement.dataset.mode = this.single ? 'single' : settings.mode;
-        if (this.single && !this.leaf) this.showLeaf(text.querySelector('.leaf'));   // a book that is opened for the first time begins with its first page
-        if (!this.paged) { unwrapObjects(text); screen.scrollLeft = 0; this.layOutWays(0.8 * screen.clientHeight); return; }
+        if (!this.paged) {
+            unwrapObjects(text);
+            screen.scrollLeft = 0;
+            if (this.single && !this.leaf) this.showLeaf(text.querySelector('.leaf'));
+            else this.layOutSheet();
+            return;
+        }
         // The page stands in the middle, its sides in the outer colour; the buttons that turn it need some room.
         const all = screen.clientWidth, band = Math.min(settings.width, all - (all > 700 ? 112 : 0)), edge = (all - band) / 2 + Math.min(settings.padding, 0.12 * all) + (all > 700 ? 0 : 6);
         text.style.setProperty('--column', `${all - 2 * edge}px`);

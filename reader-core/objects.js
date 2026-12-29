@@ -14,6 +14,10 @@ const LABELS = {
     image: { title: 'bookObject.image', expand: 'bookObject.expandImage', scroll: 'bookObject.scrollImage' }
 };
 const labelsFor = kind => LABELS[kind] || LABELS.image;
+const expandButtonFor = kind => {
+    const label = t(labelsFor(kind).expand);
+    return h('button', { type: 'button', class: 'reader-object-expand', 'data-reader-ui': '', 'data-reader-object-expand': '', 'aria-label': label, title: label, 'aria-haspopup': 'dialog' }, icon('scan'));
+};
 const isCaption = node => node && (node.matches('figcaption, [role="doc-caption"]') || CAPTION_RE.test(node.className || ''));
 const isCredit = node => node && CREDIT_RE.test(node.className || '');
 const imageOf = node => node.matches('img') ? node : node.querySelector('img');
@@ -28,8 +32,7 @@ function wrapObject(elements, { height, kind = 'image' }) {
     if (moving.at(-1) !== nodes.at(-1) || moving.some(node => node.nodeType === 1 && !nodes.includes(node))) return null;
 
     const labels = labelsFor(kind);
-    const expand = h('button', { type: 'button', class: 'reader-object-expand', 'data-reader-object-expand': '', 'aria-label': t(labels.expand), title: t(labels.expand), 'aria-haspopup': 'dialog' }, icon('scan'));
-    const toolbar = h('div', { class: 'reader-object-toolbar', 'data-reader-ui': '' }, expand);
+    const toolbar = h('div', { class: 'reader-object-toolbar', 'data-reader-ui': '' }, expandButtonFor(kind));
     const viewport = h('div', { class: 'reader-object-viewport', tabindex: '0', role: 'region', 'aria-label': t(labels.scroll) });
     const shell = h('div', { class: 'reader-object-shell', 'data-reader-object-kind': kind });
     shell.style.setProperty('--reader-object-height', `${Math.floor(height)}px`);
@@ -163,6 +166,29 @@ function mountDialog({ shell, viewport, content, kind, onClose }) {
         if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
     });
     return { dialog, header, closeButton, cleanup };
+}
+
+/** A fitted equation stays in the book while its full-size copy is open. */
+export function equationButton(math) {
+    const button = expandButtonFor('equation');
+    button.addEventListener('click', event => {
+        event.stopPropagation();
+        const copy = math.cloneNode(true);
+        copy.style.fontSize = getComputedStyle(math).fontSize;
+        const content = h('div', { class: 'reader-object-content' }, copy);
+        const viewport = h('div', { class: 'reader-object-viewport', tabindex: '0' }, content);
+        const shell = h('div', { class: 'reader-object-shell', 'data-reader-object-kind': 'equation' }, viewport);
+        const onClose = () => {
+            modal.cleanup();
+            modal.dialog.close();
+            modal.dialog.remove();
+        };
+        const modal = mountDialog({ shell, viewport, content, kind: 'equation', onClose });
+        button.closest('.view').after(modal.dialog);
+        modal.dialog.showModal();
+        modal.closeButton.focus({ preventScroll: true });
+    });
+    return button;
 }
 
 function installObjectView(root, { signal } = {}) {

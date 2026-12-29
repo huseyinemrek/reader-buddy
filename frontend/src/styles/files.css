@@ -1,6 +1,5 @@
 /* My files (/files): places on the left, a folder's contents on the right, a file in a window above them. */
 .files-shell { display: flex; flex-direction: column; height: 100dvh; padding-bottom: 18px; }
-.files-shell .library-header { max-width: 1320px; width: 100%; }
 #files-view {
     flex: 1; display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; max-width: 1320px; width: 100%; margin-inline: auto;
     overflow: clip; border: 1px solid var(--rule); border-radius: 14px; background: var(--panel-bg); font: 400 .875rem/1.4 var(--ui);
@@ -74,5 +73,8 @@
     .files-columns { display: none; }
     .files-entries[data-show="list"] li a { grid-template-columns: 30px minmax(0, 1fr) 80px; }
     [data-show="list"] .file-fact:last-child { display: none; }
-    .file-view header .library-shortcut span { display: none; }
+}
+@media (max-width: 1060px) {
+    .file-view header .library-shortcut { width: 40px; padding-inline: 0; }
+    .file-view header .library-shortcut span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

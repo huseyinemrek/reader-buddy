@@ -1352,7 +1352,6 @@ const tr = {
         littleText: 'Bu okuma sınırı içinde yeterli metin yok. Kitaba konu başlığıyla yer verildi.',
         nearby: 'Diğer kitap ve kavramlarla bağları',
         concepts: 'Kavramlar',
-        pickConcept: 'Haritada kavramı seç',
         visualWorking: 'Model seçili harita için serbest görsel tasarlıyor…',
         visualFailed: 'Serbest görsel oluşturulamadı.',
         visualScriptError: 'Görsel betiğinde hata: {message}',

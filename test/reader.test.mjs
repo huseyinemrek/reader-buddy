@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { documentHtml } from '../document/html.mjs';
 import { fauxAccounts, startServer, makePdf, makeEpub } from './helpers.mjs';
 
 const puppeteer = await import('puppeteer').then(module => module.default, () => null), skip = !puppeteer || !fs.existsSync(await puppeteer.executablePath());
@@ -149,6 +150,84 @@ test("a publisher's book keeps its own look, its language, and room for the numb
     });
     assert.ok(seen.room > 5); assert.ok(Math.abs(seen.apart) < 1, `the number would lie under the words: ${seen.apart}`);
     assert.deepEqual([seen.language, seen.hyphens, seen.weight, seen.margin, seen.deeper], ['en', 'manual', '700', '30px', true]);
+    assert.deepEqual(problems, []);
+});
+
+test('the phone wiki opens the library map and book titles fit beside the assistant', { skip }, async t => {
+    const { page, add, site } = await openSite(t, 390);
+    const title = 'The lamp by the window and the rain that went on all through the night';
+    await add('lamp.epub', makeEpub({ title, chapters: 1, paragraphs: 1 }));
+    await page.goto(`${site}/wiki`);
+    await page.waitForSelector('#wiki-mobile-book option');
+    await page.waitForSelector('#wiki-library', { visible: true });
+    await page.click('#wiki-library');
+    await page.waitForSelector('.atlas-update-toggle');
+    assert.equal(new URL(page.url()).search, '?library');
+    await page.click('.atlas-update-toggle');
+    await page.waitForSelector('.atlas-scope-title', { visible: true });
+    const checkTitle = async () => {
+        const { width, overflow } = await page.$eval('.atlas-scope-title', el => {
+            const list = el.closest('.atlas-books-list');
+            return { width: el.offsetWidth, overflow: list.scrollWidth - list.clientWidth };
+        });
+        assert.ok(width >= 120, `book title has only ${width}px`);
+        assert.equal(overflow, 0);
+    };
+    await checkTitle();
+    await page.setViewport({ width: 1200, height: 900 });
+    await page.click('.library-shortcut[aria-label="Yapay zekâ"]');
+    await page.waitForFunction(() => document.querySelector('#personal-ai.open') && document.querySelector('.atlas-books-list').clientWidth < 440);
+    await checkTitle();
+    await page.select('.atlas-scope select', 'nonfiction');
+    await page.waitForSelector('.atlas-scope input[type="text"]', { visible: true });
+    await checkTitle();
+});
+
+test('the top bar stays whole beside the assistant, and the map says what ties its concepts', { skip }, async t => {
+    const { page, add, site, problems } = await openSite(t, 1200), note = (title, text, section) => ({ title, text, quote: title, kind: 'event', pos: { section, sectionChar: 0 } });
+    const [one, two] = [await add('one.epub', makeEpub({ title: 'Saga 1' })), await add('two.epub', makeEpub({ title: 'Saga 2' }))];
+    await page.evaluateOnNewDocument(graph => {
+        const { json } = Response.prototype;
+        Response.prototype.json = async function () { const data = await json.call(this); if (data && 'graph' in data && 'books' in data) data.graph = graph; return data; };
+    }, {
+        groups: [{ title: 'Saga', books: [0, 1] }], maps: [], editionPairs: [], wikiEntries: [],
+        series: [{ name: 'Saga', books: [{ book: 0, bookId: one.id, order: 1 }, { book: 1, bookId: two.id, order: 2 }] }],
+        documents: [
+            { id: one.id, title: 'Saga 1', kind: 'fiction', total: 3, notes: [note('Lamp', 'It burns.', 0), note('Door', 'It opens.', 1)], links: [{ from: 0, to: 1, relation: 'stands beside', why: 'It lights the way in.' }] },
+            { id: two.id, title: 'Saga 2', kind: 'fiction', total: 3, notes: [note('Old lamp', 'It is found.', 2)], links: [] }
+        ],
+        links: [{ from: { book: 0, note: 0 }, to: { book: 1, note: 0 }, relation: 'found again', why: 'The owner knows it.' }],
+        themes: [{ title: 'Light', summary: 'It stays.', books: [0, 1], refs: [{ book: 0, note: 0 }, { book: 1, note: 0 }] }]
+    });
+    await page.goto(site);
+    await page.waitForSelector('.library-add-book');
+    const spill = () => page.evaluate(() => {
+        const bar = document.querySelector('.library-bar').getBoundingClientRect(), parts = [...document.querySelectorAll('.library-title, .library-tabs > *, .library-actions > *')].map(part => part.getBoundingClientRect());
+        return Math.max(...parts.map(({ right }) => right)) > bar.right + 1 || bar.right > document.querySelector('#root').getBoundingClientRect().right + 1;
+    });
+    for (const open of [false, true]) {
+        if (open) { await page.click('.library-shortcut[aria-label="Yapay zekâ"]'); await page.waitForSelector('#personal-ai.open'); }
+        for (const width of open ? [1200, 1300, 1400, 1500, 1600] : [360, 600, 830, 1070, 1200, 1500]) {
+            await page.setViewport({ width, height: 800 });
+            assert.equal(await spill(), false, `the bar spills at ${width}px, the assistant ${open ? 'open' : 'closed'}`);
+        }
+    }
+
+    await page.setViewport({ width: 1200, height: 800 });
+    await page.goto(`${site}/wiki?library`);
+    const words = () => page.$eval('.atlas-detail', card => card.innerText.replace(/\s+/gu, ' ')), press = (selector, name) => page.$$eval(selector, (all, name) => all.find(one => one.textContent.includes(name)).click(), name);
+    await page.waitForSelector('.wiki-metro-stop');
+    await page.click('.wiki-hud-btn.is-full');
+    await page.waitForFunction(() => document.fullscreenElement);
+    await press('.wiki-metro-stop', 'Lamp');
+    await page.waitForFunction(() => !document.fullscreenElement && document.activeElement.matches('.atlas-detail') && document.activeElement.getBoundingClientRect().top < innerHeight / 2);
+    assert.match(await words(), /Lamp Kavram · event · Saga 1 · Bölüm 1 .*It burns\..* Saga 2 Bölüm 3 Old lamp found again The owner knows it\. .*Bölüm 2 Door stands beside It lights the way in\./u);
+    await press('.atlas-detail header button', 'Haritaya dön');
+    await page.waitForFunction(() => { const { top } = document.querySelector('.wiki-map-shell').getBoundingClientRect(); return top > -40 && top < innerHeight / 2; });
+    assert.ok(await page.$('.atlas-detail'), 'the card waits below the map');
+    await press('.atlas-link-name', 'Saga 2');
+    await page.waitForFunction(() => document.querySelector('.atlas-detail h3').textContent === 'Saga 2');
+    assert.match(await words(), /Saga 1 Bölüm 3 Old lamp → Lamp Bölüm 1 found again The owner knows it\./u);
     assert.deepEqual(problems, []);
 });
 
@@ -668,6 +747,69 @@ test('the words in a picture are read aloud, and the picture is marked meanwhile
     await page.waitForFunction(() => document.querySelector('figure.spoken'));
     assert.match(asked[0], /^Fig\. 5 Layers, High Memory, Timers and Interrupts\b/u);
     assert.deepEqual(problems.filter(problem => !/data:|ERR_/u.test(problem)), []);
+});
+
+test('PDF equations stay on one line for a small reduction, wrap outside groups and keep the original LaTeX', { skip }, async t => {
+    const { page, add, read, site, problems, click } = await openSite(t, 1500);
+    const book = await add('math.pdf', makePdf(PAGES.slice(0, 2)));
+    const chain = String.raw`v(s) \doteq E[G \mid S=s] = E\left[\sum_{k=0}^{\infty} a^k R_{t+k+1} \mid S=s\right],\quad \text{for all } s \in S`;
+    const fraction = String.raw`\frac{a_1+a_2+a_3+a_4+a_5+a_6+a_7+a_8+a_9+a_{10}}{\sqrt{1+x^2}}`;
+    const html = documentHtml([chain, fraction, 'x=1', chain].map((latex, i) => ({
+        type: 'formula', id: `b${i + 1}`, latex, page: i === 3 ? 2 : 1, start: i === 3, label: i ? '(2)' : ''
+    })));
+    await page.evaluateOnNewDocument(html => {
+        localStorage.setItem('look.now', JSON.stringify({ pdf: 'text', width: 1500, padding: 20, size: 24 }));
+        const { json } = Response.prototype;
+        Response.prototype.json = async function () {
+            const data = await json.call(this);
+            if (data?.format === 'pdf' && data.html) Object.assign(data, { html, contents: [] });
+            return data;
+        };
+    }, html);
+    await page.browserContext().overridePermissions(site, ['clipboard-read', 'clipboard-sanitized-write']);
+    await read(book);
+    const natural = await page.$eval('#b1 math', math => math.getBoundingClientRect().width);
+    const resize = width => page.evaluate(async width => {
+        const view = document.querySelector('.view'), box = document.querySelector('#b1');
+        view.style.width = `${view.offsetWidth - box.clientWidth + Math.round(width)}px`;
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return [...document.querySelectorAll('.formula')].filter(el => el.clientWidth).map(el => {
+            const box = el.querySelector('.katex'), math = box.querySelector('math');
+            return { overflow: box.scrollWidth - box.clientWidth, width: math.getBoundingClientRect().width,
+                rows: [...math.querySelectorAll('.formula-lines > mtr')].map(tr => tr.textContent), zoom: !!el.querySelector('button') };
+        });
+    }, width);
+    const [small] = await resize(natural * .95);
+    assert.ok(small.width < natural && small.width >= natural * .9);
+    assert.deepEqual([small.overflow, small.rows, small.zoom], [0, [], false]);
+    const narrow = await resize(natural * .53);
+    assert.deepEqual(narrow.map(row => row.overflow), [0, 0, 0, 0]);
+    assert.match(narrow[0].rows[0], /S=s\]/u);
+    assert.match(narrow[0].rows[1], /^=.*∑.*S=s/u);
+    assert.deepEqual([narrow[1].rows, narrow[1].zoom, narrow[2].zoom], [[], true, false]);
+    await page.$eval('#b1 mtd', cell => cell.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await page.waitForFunction(async latex => await navigator.clipboard.readText() === latex, {}, chain);
+    await page.click('#b2 .reader-object-expand');
+    assert.ok(await page.$('dialog[open] math mfrac'));
+    await page.keyboard.press('=');
+    assert.equal(await page.$eval('.object-zoom-reset', el => el.textContent), '125%');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    const [again] = await resize(natural * 1.25);
+    assert.deepEqual([again.width, again.rows], [natural, []]);
+    assert.equal(await page.$eval('#b1 annotation', el => el.textContent), chain);
+    for (let width = 260; width < natural; width += 19) {
+        const rows = await resize(width);
+        assert.ok(rows.every(r => !r.overflow), JSON.stringify({ width, rows }));
+    }
+    await click('Ayarlar');
+    await page.$eval('[data-mode="paged"]', el => el.click());
+    await page.keyboard.press('Escape');
+    await resize(natural / 2);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector('.shown-leaf #b4 .formula-lines');
+    assert.ok(await page.$eval('#b4 .katex', el => el.scrollWidth === el.clientWidth));
+    assert.deepEqual(problems, []);
 });
 
 test('a wide table opens large from a page of the book, a note opens where one reads, a formula is copied as LaTeX', { skip }, async t => {

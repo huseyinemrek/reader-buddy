@@ -52,7 +52,7 @@ function seriesParts(volumes, limit) {
 function earlierPassages(read, open, at, limit) {
     const watched = new Map(open.map(({ id, watch }) => [id, watch]));
     let size = 0;
-    return read.filter(id => at.get(id)?.ref || watched.has(id)).reverse().map(id => {
+    return read.toReversed().map(id => {
         const { subject, text } = at.get(id);
         if (watched.has(id)) return [id, subject, clean(text), watched.get(id)];
         size += text.length;
@@ -91,7 +91,7 @@ function parseSeriesAnswer(answer) {
     return { links: links.filter(l => l.why), threads, open };
 }
 
-async function followOne({ series, documents, graph, run, limit, language, report }) {
+async function followOne({ series, documents, graph, noticed, run, limit, language, report }) {
     const order = new Map(series.books.map(m => [m.book, m.order]));
     const at = new Map();
     const volumes = series.books.map(({ book, order: vol }) => ({ volume: vol, title: documents[book].title, passages: volumePassages(documents[book], book, at) })).filter(v => v.passages.length);
@@ -100,7 +100,8 @@ async function followOne({ series, documents, graph, run, limit, language, repor
     const sameWork = new Set((graph.editionPairs || []).filter(p => p.sameWork).map(p => [...p.books].sort().join('/')));
     const ids = new Map([...at].map(([id, { ref }]) => [refKey(ref), id]));
     const idOf = side => ids.get(refKey(side));
-    const known = (graph.links || []).map(({ from, to }) => [idOf(from), idOf(to)]).filter(([a, b]) => a && b);
+    const pairsOf = list => list.map(({ from, to }) => [idOf(from), idOf(to)]).filter(([a, b]) => a && b);
+    const known = pairsOf(graph.links || []), hints = pairsOf(noticed);
     const themes = graph.themes || [];
     const threads = new Map(themes.flatMap((th, i) => (th.refs.every(idOf) ? [[`T${i}`, { theme: th, changed: false, title: th.title, summary: th.summary, refs: th.refs.map(idOf) }]] : [])));
     const links = new Map(), pairOf = (a, b) => [a, b].sort().join('/');
@@ -113,9 +114,12 @@ async function followOne({ series, documents, graph, run, limit, language, repor
         report?.({ series: series.name, part: i + 1, parts: parts.length });
         const last = i === parts.length - 1;
         const talk = {};
+        const passages = part.flatMap(v => v.passages), here = new Set(passages.map(([id]) => id)), seenBy = new Set([...read, ...here]);
         const payload = {
             series: series.name,
-            passages: part.flatMap(v => v.passages),
+            passages,
+            // A pair is asked about once: with the part that holds the later of its two passages.
+            noticed: hints.filter(pair => pair.some(id => here.has(id)) && pair.every(id => seenBy.has(id)) && !links.has(pairOf(...pair))),
             ...(read.length ? { earlier: earlierPassages(read, open, at, limit) } : {}),
             known: known.concat([...links.values()].filter(Boolean).map(({ from, to }) => [from, to])),
             threads: [...threads].map(([id, { title, summary, refs }]) => ({ id, title, summary, refs }))
@@ -185,12 +189,13 @@ async function followOne({ series, documents, graph, run, limit, language, repor
     return complete;
 }
 
-export async function followSeries({ documents, graph, changedIds = new Set(), limit = FALLBACK_LIMIT, language = 'Türkçe', report, run }) {
+/** `noticed`: ties between volumes that turned up elsewhere, for this step to judge. */
+export async function followSeries({ documents, graph, noticed = [], changedIds = new Set(), limit = FALLBACK_LIMIT, language = 'Türkçe', report, run }) {
     const missing = [];
     for (const series of graph.series || []) {
         const books = (series.books || []).filter(({ book }) => documents[book] && !documents[book].duplicateOf);
         if (books.length < 2 || (graph.mode !== 'full' && !books.some(({ book }) => changedIds.has(documents[book].id)))) continue;
-        if (!await followOne({ series: { ...series, books }, documents, graph, run, limit, language, report })) missing.push(series.name);
+        if (!await followOne({ series: { ...series, books }, documents, graph, noticed, run, limit, language, report })) missing.push(series.name);
     }
     return missing;
 }

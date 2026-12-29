@@ -23,13 +23,14 @@ export function MapPage() {
         openVersion, deleteVersion, setFinishedMany, setHybrid, searchVault
     } = useMapData();
 
-    const toggleRef = useRef(null), detailRef = useRef(null);
+    const toggleRef = useRef(null), stageRef = useRef(null), detailRef = useRef(null);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [spoilerOn, setSpoilerOn] = useState(false);
     const [includeEntries, setIncludeEntries] = useState(true);
     const [shared, setShared] = useState(true);
     const [activeMapId, setActiveMapId] = useState(null);
     const [selected, setSelected] = useState(null);
+    const [reading, setReading] = useState(0);
     const [pendingJump, setPendingJump] = useState(null);
 
     const activeGraph = snapshot?.graph || data.graph;
@@ -103,10 +104,13 @@ export function MapPage() {
         activeGraph.created ? new Date(activeGraph.created).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
     ].filter(Boolean).join(' · ') : '';
 
-    const openDetail = entry => {
-        setSelected(entry);
-        requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
-    };
+    const show = element => element?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    const openDetail = entry => { setSelected(entry); setReading(n => n + 1); };
+    useEffect(() => {
+        if (!reading) return;
+        detailRef.current?.firstElementChild?.focus({ preventScroll: true });
+        show(detailRef.current);
+    }, [reading]);
 
     const handleMarkFinished = (members, idx) => {
         const prevLimits = pulledLimits;
@@ -218,9 +222,10 @@ export function MapPage() {
                             hiddenCounts={{ notes: spoilerResult.hiddenNotes, links: spoilerResult.hiddenLinks, themes: spoilerResult.hiddenThemes }}
                         />}
 
-                        <MapStage
+                        <div ref={stageRef}><MapStage
                             mapData={mapData}
                             storyArcs={storyArcs}
+                            graph={slicedGraph}
                             fullGraph={shownFullGraph}
                             selected={selected}
                             onSelect={setSelected}
@@ -231,17 +236,18 @@ export function MapPage() {
                             onToggleShared={setShared}
                             spoilerOn={spoilerOn}
                             onToggleSpoiler={hasFiction ? setSpoilerOn : null}
-                        />
+                        /></div>
 
-                        <div ref={detailRef}>
+                        <div ref={detailRef} className="atlas-detail-place">
                             <DetailCard
+                                key={selected?.id}
                                 entry={selected}
                                 mapData={mapData}
                                 graph={slicedGraph}
                                 fullGraph={shownFullGraph}
                                 crossJumps={crossJumps}
-                                onBack={() => setSelected(null)}
-                                onSelectNode={setSelected}
+                                onBack={() => show(stageRef.current)}
+                                onSelectNode={openDetail}
                                 onJumpMap={jump => { setActiveMapId(jump.targetMap.id); setPendingJump(jump); }}
                             />
                         </div>

@@ -31,7 +31,7 @@ export function TopBar({ current = '/', onAdd }) {
 
     return (
         <>
-            <header className="library-header">
+            <div className="library-bar"><header className="library-header">
                 <a className="library-title" href="/" aria-label={t('brand')}>
                     <img src="/logo.svg" alt="" className="brand-logo" width="28" height="28" aria-hidden="true" />
                     <span>{t('brand')}</span>
@@ -137,7 +137,7 @@ export function TopBar({ current = '/', onAdd }) {
                         </div>
                     </details>
                 </div>
-            </header>
+            </header></div>
             {guideOpen && <GuideDialog onClose={() => setGuideOpen(false)} />}
             {extensionOpen && <ExtensionDialog onClose={() => setExtensionOpen(false)} />}
         </>
