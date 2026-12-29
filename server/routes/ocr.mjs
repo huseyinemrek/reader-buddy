@@ -10,6 +10,7 @@ export function createOcrRouter({ controller, limits }) {
     router.route('/api/books/:id/ocr')
         .get(handle(controller.getStatus))
         .post(limit('POST', '/api/books/:id/ocr'), handle(controller.start))
+        .patch(handle(controller.chooseText))
         .delete(handle(controller.cancelOrRemove))
         .all(methodNotAllowed);
     router.route('/api/books/:id/source.pdf')

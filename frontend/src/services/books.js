@@ -17,6 +17,7 @@ export const deleteBookCover = id => api(`/books/${id}/cover`, { method: 'DELETE
 
 export const fetchOcrStatus = id => api(`/books/${id}/ocr`);
 export const startOcr = (id, body) => api(`/books/${id}/ocr`, { method: 'POST', body });
+export const chooseText = (id, own) => api(`/books/${id}/ocr`, { method: 'PATCH', body: { own } });
 export const stopOcr = id => api(`/books/${id}/ocr`, { method: 'DELETE' });
 
 export const fetchNotes = () => api('/notes');

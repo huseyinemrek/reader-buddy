@@ -137,7 +137,20 @@ test('the text of a scanned PDF is made, added to the book, stopped and taken aw
     assert.match((await call('GET', `/books/${book.id}/content`)).json.html, /Small Book/u, 'the text from before is still there');
     await call('DELETE', address);
     assert.doesNotMatch((await call('GET', `/books/${book.id}/content`)).json.html, /Small Book/u);
+    assert.equal((await call('PATCH', address, { own: false })).status, 404, 'there is no other text to choose');
     assert.deepEqual(fs.readdirSync(path.join(library, 'books')), [`${book.id}.pdf`]);
+
+    // A book with words of its own opens with them, also after its pages were read; the other text is one choice away.
+    const SAID = 'A book with words of its own, which say all that there is to read on its only page.', { json: { id } } = await call('POST', '/books?name=y.pdf', makePdf([[[SAID, 60, 540]]])), at = `/books/${id}/ocr`;
+    const opened = async () => /Small Book/u.test((await call('GET', `/books/${id}/content`)).json.html), words = async () => (await call('GET', `/books/${id}/pages/1/words`)).json.words.map(([word]) => word).join(' ');
+    await call('POST', at, {});
+    for (let i = 0; i < 100 && (await call('GET', at)).json.job.state !== 'done'; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual([(await call('GET', at)).json.own, await opened(), await words()], [true, false, SAID]);
+    assert.equal((await call('PATCH', at, { own: 'no' })).status, 400);
+    await call('PATCH', at, { own: false });
+    assert.deepEqual([(await call('GET', at)).json.own, await opened()], [false, true]);
+    await call('PATCH', at, { own: true });
+    assert.equal(await opened(), false);
 });
 
 test('a book that is being read when the server stops goes on after it starts, and a home computer reads and brings one back', async t => {

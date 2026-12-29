@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
@@ -228,6 +229,34 @@ test('the top bar stays whole beside the assistant, and the map says what ties i
     await press('.atlas-link-name', 'Saga 2');
     await page.waitForFunction(() => document.querySelector('.atlas-detail h3').textContent === 'Saga 2');
     assert.match(await words(), /Saga 1 Bölüm 3 Old lamp → Lamp Bölüm 1 found again The owner knows it\./u);
+    assert.deepEqual(problems, []);
+});
+
+test('which text a PDF opens with is chosen in the library and in the reader', { skip }, async t => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-choice-')), engine = path.join(folder, 'engine.mjs');
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(folder, 'text.pdf'), makePdf([[['Read from the picture.', 60, 540]]]));
+    fs.writeFileSync(engine, "import fs from 'node:fs'; fs.copyFileSync(new URL('text.pdf', import.meta.url), process.argv[3]);");
+    const { page, add, call, site, problems, read } = await openSite(t, 1200, { engine }), book = await add('own.pdf', makePdf([[['Words of its own.', 60, 540]]])), at = `/books/${book.id}/ocr`;
+    await page.evaluateOnNewDocument(() => localStorage.setItem('look.now', JSON.stringify({ pdf: 'text' })));
+    await call('POST', at, {});
+    for (let i = 0; i < 100 && (await call('GET', at)).json.job.state !== 'done'; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    const shows = words => page.waitForFunction(words => document.querySelector('.view')?.textContent.includes(words), {}, words);
+    await read(book); await shows('Words of its own.');
+
+    await page.goto(site);
+    await page.click('.book-text-toggle');
+    const press = async name => { await page.waitForFunction(name => [...document.querySelectorAll('.book-text-menu [role=menuitem]')].some(item => item.textContent === name), {}, name); await page.$$eval('.book-text-menu [role=menuitem]', (items, name) => items.find(item => item.textContent === name).click(), name); };
+    await press('OCR metniyle aç');
+    await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('OCR metniyle'));
+    await read(book); await shows('Read from the picture.');
+
+    await page.$eval('[aria-label="Ayarlar"]', button => button.click());
+    await page.$eval('.text-layer-panel', panel => { panel.open = true; });
+    await page.waitForSelector('.text-layer-form select option[value="own"]');
+    assert.equal(await page.$eval('.text-layer-form select:has(option[value="own"])', select => select.value), 'read');
+    await page.select('.text-layer-form select:has(option[value="own"])', 'own');
+    await shows('Words of its own.');
     assert.deepEqual(problems, []);
 });
 

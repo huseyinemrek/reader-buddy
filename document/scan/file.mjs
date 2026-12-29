@@ -15,6 +15,9 @@ export async function readingIn(pdf) {
     return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+/** Whether the words a page had are its text. On a scan they may be no more than somebody's notes: then most of what was read there is not among them. */
+export const isItsText = (own, read) => { const letters = text => text.replace(/\s+/gu, '').length; return letters(own) > 0 && 2 * letters(own) >= letters(read); };
+
 /** `toPage(number)` turns a point of a page's picture into one of the page. Gives the bytes of the PDF. */
 export async function writeReading(source, pages, toPage) {
     const document = await PDFDocument.load(source, { updateMetadata: false }), { context } = document;

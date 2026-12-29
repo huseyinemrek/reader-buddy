@@ -41,7 +41,7 @@ export class Library {
     /** A file of a book: its own one, or the one with the text that was made. */
     fileOf(book, { text = false } = {}) { return path.join(this.folder, 'books', text && book.text_file || book.file); }
     /** A book as the page is given it. */
-    show = ({ file, text_file, number, ...book }) => ({ ...book, cover: book.cover !== NO_COVER && (book.cover || book.format === 'pdf') ? `/api/books/${book.id}/cover?v=${encodeURIComponent(book.cover || '')}` : null, text: Boolean(text_file) || undefined, making: ['waiting', 'working'].includes(this.ocr.status(this.reader, book.id)?.state) || undefined });
+    show = ({ file, text_file, own_text, number, ...book }) => ({ ...book, cover: book.cover !== NO_COVER && (book.cover || book.format === 'pdf') ? `/api/books/${book.id}/cover?v=${encodeURIComponent(book.cover || '')}` : null, text: Boolean(text_file) || undefined, making: ['waiting', 'working'].includes(this.ocr.status(this.reader, book.id)?.state) || undefined });
     async epubOf(book) {
         let entry = this.epubs.get(book.id);
         this.epubs.delete(book.id);
@@ -55,20 +55,25 @@ export class Library {
     }
     /** The folder of a PDF read by the engine; read once, on first opening. */
     async pdfOf(book) {
-        const target = path.join(this.folder, 'read', `${book.id}-${ENGINE}`);
+        const own = book.text_file && book.own_text, target = path.join(this.folder, 'read', `${book.id}-${ENGINE}${own ? '-own' : ''}`);
         if (fs.existsSync(path.join(target, 'content.json'))) return target;
-        if (!this.working.has(book.id)) this.working.set(book.id, this.converter.document({ file: this.fileOf(book, { text: true }), folder: target, base: `/api/books/${book.id}/pictures` }).finally(() => this.working.delete(book.id)));
-        await this.working.get(book.id);
+        if (!this.working.has(target)) this.working.set(target, this.converter.document({ file: this.fileOf(book, { text: true }), own: own ? this.fileOf(book) : null, folder: target, base: `/api/books/${book.id}/pictures` }).finally(() => this.working.delete(target)));
+        await this.working.get(target);
         return target;
     }
-    /** The book has another text now, or none: what was read of it before is read anew. */
+    /** The book has another text now, or none: what was read of it before is read anew. When a text first comes, pages with words of their own keep them. */
     async changeText(id, file) {
         const book = this.store.book(id);
         if (!book) { if (file) await fs.promises.rm(path.join(this.folder, 'books', file), { force: true }); return; }
-        this.store.setText(id, file);
+        this.store.setText(id, file, file && (!book.text_file || book.own_text));
         for (const name of await fs.promises.readdir(path.join(this.folder, 'read'))) if (name.startsWith(`${id}-`)) await fs.promises.rm(path.join(this.folder, 'read', name), { recursive: true, force: true });
         await this.texts.forget(book);
         if (book.text_file && book.text_file !== file) await fs.promises.rm(path.join(this.folder, 'books', book.text_file), { force: true });
+    }
+    /** Which text the book opens with: its own where it has one, or what was read everywhere. */
+    async chooseText(book, own) {
+        this.store.setText(book.id, book.text_file, own);
+        await this.texts.forget(book);
     }
     async contentOf(book) {
         if (book.format === 'pdf') return JSON.parse(await fs.promises.readFile(path.join(await this.pdfOf(book), 'content.json'), 'utf8'));

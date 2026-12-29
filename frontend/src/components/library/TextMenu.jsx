@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/index.js';
 import { progressOf } from '../../../../reader-core/ocr.js';
 import { toast } from '../../../../reader-core/ui.js';
-import { fetchOcrStatus, startOcr, stopOcr } from '../../services/books.js';
+import { chooseText, fetchOcrStatus, startOcr, stopOcr } from '../../services/books.js';
 import { Icon } from '../layout/Icon.jsx';
 
 const isJobRunning = job => ['waiting', 'working'].includes(job?.state);
@@ -106,6 +106,16 @@ export function TextMenu({ book, onReady }) {
             ? t('textLayer.makeFailed', { error: jobInfo.error })
             : t('textLayer.menuTitle');
 
+    async function openWith(own) {
+        menuRef.current?.hidePopover();
+        try {
+            await chooseText(book.id, own);
+            toast(t(own ? 'textLayer.nowOwn' : 'textLayer.nowRead'));
+        } catch (error) {
+            toast(error.message);
+        }
+    }
+
     return (
         <>
             <button
@@ -146,7 +156,12 @@ export function TextMenu({ book, onReady }) {
                 {!loading && loadError && <p className="book-text-note">{loadError}</p>}
                 {!loading && !loadError && ocrState && (
                     <>
-                        <p className="book-text-note">{t(ocrState.text ? 'textLayer.epubFromEdition' : 'textLayer.epubFromSource')}</p>
+                        <p className="book-text-note">{t(!ocrState.text ? 'textLayer.epubFromSource' : ocrState.own ? 'textLayer.opensOwn' : 'textLayer.opensRead')}</p>
+                        {ocrState.text && (
+                            <button type="button" role="menuitem" onClick={() => void openWith(!ocrState.own)}>
+                                <Icon name="page" />{t(ocrState.own ? 'textLayer.openRead' : 'textLayer.openOwn')}
+                            </button>
+                        )}
                         {ocrState.text && (
                             <a role="menuitem" href={`${files}/text.pdf`} download="" onClick={() => menuRef.current?.hidePopover()}>
                                 <Icon name="down" />{t('textLayer.downloadEdition')}

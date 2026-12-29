@@ -58,7 +58,7 @@ export function createReadingController() {
             const { id, number } = req.params;
             const book = req.library.find(id), n = Number(number);
             if (book.format !== 'pdf' || !Number.isInteger(n) || n < 1) throw new Refusal(404, 'server.badPage');
-            return { json: await req.library.converter.words({ file: req.library.fileOf(book, { text: true }), number: n }), revalidate: true };
+            return { json: await req.library.converter.words({ file: req.library.fileOf(book, { text: true }), before: book.text_file && req.library.fileOf(book), own: Boolean(book.own_text), number: n }), revalidate: true };
         },
         getPosition: req => {
             req.library.find(req.params.id);

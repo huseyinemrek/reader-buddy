@@ -7,7 +7,7 @@ import { WIKI } from '../config/schema/wiki.mjs';
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS books (
   number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL, kind TEXT, source_name TEXT, to_read INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL CHECK (format IN ('pdf', 'epub')),
-  file TEXT NOT NULL, text_file TEXT, cover TEXT, shelf TEXT REFERENCES shelves(name) ON DELETE SET NULL, series TEXT, place INTEGER, added INTEGER NOT NULL);
+  file TEXT NOT NULL, text_file TEXT, own_text INTEGER NOT NULL DEFAULT 0, cover TEXT, shelf TEXT REFERENCES shelves(name) ON DELETE SET NULL, series TEXT, place INTEGER, added INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS shelves (name TEXT PRIMARY KEY COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS positions (
@@ -27,10 +27,11 @@ export function openStore(folder) {
     const db = new DatabaseSync(path.join(folder, 'ink.db'));
     db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; ${SCHEMA} ${WIKI} ${NOTES}`);
     if (!db.prepare("SELECT 1 FROM pragma_table_info('books') WHERE name = 'series'").get()) db.exec('ALTER TABLE books ADD COLUMN series TEXT');
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('books') WHERE name = 'own_text'").get()) db.exec('ALTER TABLE books ADD COLUMN own_text INTEGER NOT NULL DEFAULT 0');
     const listed = `SELECT books.*, positions.progress, positions.updated AS read FROM books LEFT JOIN positions ON positions.book = books.id`;
     const all = db.prepare(`${listed} ORDER BY books.place IS NULL DESC, books.place, books.added DESC`), one = db.prepare(`${listed} WHERE books.id = ?`);
     const add = db.prepare('INSERT INTO books (id, title, kind, source_name, to_read, format, file, text_file, cover, shelf, series, place, added) VALUES (:id, :title, :kind, :source_name, :to_read, :format, :file, :text_file, :cover, :shelf, :series, :place, :added)');
-    const cover = db.prepare('UPDATE books SET cover = ? WHERE id = ?'), text = db.prepare('UPDATE books SET text_file = ? WHERE id = ?');
+    const cover = db.prepare('UPDATE books SET cover = ? WHERE id = ?'), text = db.prepare('UPDATE books SET text_file = ?, own_text = ? WHERE id = ?');
     const position = db.prepare('SELECT * FROM positions WHERE book = ?');
     // A tab left open on another device knows an older revision: its place never replaces a newer one.
     const save = db.prepare(`INSERT INTO positions (book, place, progress, revision, updated, device) VALUES (:book, :place, :progress, 1, :updated, :device)
@@ -75,7 +76,7 @@ export function openStore(folder) {
         books: () => all.all(),
         book: id => one.get(id),
         addBook: book => { add.run({ kind: null, source_name: null, to_read: 0, text_file: null, cover: null, shelf: null, series: null, place: null, added: Date.now(), ...book }); return one.get(book.id); },
-        setText: (id, file) => text.run(file, id),
+        setText: (id, file, own) => text.run(file, own ? 1 : 0, id),
         setCover: (id, file) => cover.run(file, id),
         /** A place that something else than a reader's page has put there counts as a newer one. */
         position(book) { const row = position.get(book); return row ? { ...row, place: JSON.parse(row.place), device: JSON.parse(row.device || 'null') } : null; },

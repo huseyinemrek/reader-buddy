@@ -24,6 +24,7 @@ export function App() {
     useLocale();
     const { route, go } = useRoute();
     const [extensionOpen, setExtensionOpen] = useState(false);
+    const [opening, setOpening] = useState(0);   // rises when the open book has another text
     const readerRef = useRef(null);
     const chatRef = useRef(null);
     const sessionRef = useRef(null);
@@ -57,7 +58,8 @@ export function App() {
         if (readerRef.current?.id === book && !anew) readerRef.current.goAsked({ place, quote });
         else {
             sessionStorage.setItem('place', JSON.stringify({ place, quote }));
-            go(`/book/${book}`);
+            if (readerRef.current?.id === book) setOpening(count => count + 1);
+            else go(`/book/${book}`);
         }
     }, [go]);
 
@@ -108,7 +110,7 @@ export function App() {
     let page;
     switch (route.page) {
         case 'reader':
-            page = <ReaderPage bookId={route.bookId} onInstance={handleReaderInstance} />;
+            page = <ReaderPage key={opening} bookId={route.bookId} onInstance={handleReaderInstance} />;
             break;
         case 'notes':
             page = <NotesPage />;

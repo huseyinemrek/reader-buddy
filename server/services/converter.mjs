@@ -9,12 +9,18 @@ if (!isMainThread) {
     const { toEpub } = await import('../../document/epub.mjs');
     const { documentHtml } = await import('../../document/html.mjs');
     const { wordsOf } = await import('../../document/words.mjs');
+    const { isItsText } = await import('../../document/scan/file.mjs');
     const { fontCss } = await import('../../document/fonts.mjs');
-    let kept = null;   // the PDF whose pages are being looked at
-    const have = async file => { if (kept?.file !== file) { await kept?.pdf.loadingTask.destroy(); kept = { file, pdf: await openPdf(await fs.readFile(file)), sheets: new Map() }; } return kept.pdf; };
+    const open = new Map();   // the PDFs whose pages are being looked at: a book that was read has two
+    const have = async file => {
+        if (!open.has(file)) {
+            open.set(file, { pdf: await openPdf(await fs.readFile(file)), sheets: new Map() });
+            if (open.size > 2) { const [[first, { pdf }]] = open; open.delete(first); await pdf.loadingTask.destroy(); }
+        }
+        return open.get(file);
+    };
     const drawn = async (file, number, scaleOf) => {
-        await have(file);
-        const key = `${number} ${scaleOf}`;
+        const kept = await have(file), key = `${number} ${scaleOf}`;
         if (!kept.sheets.has(key)) {
             const page = await kept.pdf.getPage(number), view = page.getViewport({ scale: 1 }), scale = scaleOf > 10 ? scaleOf / view.width : scaleOf;
             kept.sheets.set(key, { ...await drawPage(page, scale), box: { x0: 0, y0: 0, x1: view.width, y1: view.height } });
@@ -28,12 +34,17 @@ if (!isMainThread) {
     const jobs = {
         async page({ file, number, width }) { const { sheet } = await drawn(file, number, width); return sheet.encode('jpeg', 85); },
         async part({ file, number, width, part }) {
-            const page = await (await have(file)).getPage(number), { sheet } = await drawPage(page, width / page.getViewport({ scale: 1 }).width, part);
+            const page = await (await have(file)).pdf.getPage(number), { sheet } = await drawPage(page, width / page.getViewport({ scale: 1 }).width, part);
             return sheet.encode('jpeg', 88);
         },
-        async words({ file, number }) { const pdf = await have(file), page = await pdf.getPage(number); try { return await wordsOf(pdf, page); } finally { page.cleanup(); } },
+        /** What was read of a page stands in its file after the words it had; `before` is the file without it, `own` whether those are wanted. */
+        async words({ file, before, own, number }) {
+            const of = async name => { const { pdf } = await have(name), page = await pdf.getPage(number); try { return await wordsOf(pdf, page); } finally { page.cleanup(); } };
+            const all = await of(file), had = before && await of(before), read = had && all.words.slice(had.words.length), said = words => words.map(([word]) => word).join('');
+            return !read?.length ? all : own && isItsText(said(had.words), said(read)) ? had : { ...all, words: read };
+        },
         async picture({ file, number, box, lying }) {
-            if (number > (await have(file)).numPages) return null;
+            if (number > (await have(file)).pdf.numPages) return null;
             const page = await drawn(file, number, 2), inside = { x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(page.box.x1, box.x1), y1: Math.min(page.box.y1, box.y1) };
             return inside.x0 < inside.x1 && inside.y0 < inside.y1 ? (await cut(page, { box: inside, lying })).data : null;
         },
@@ -45,8 +56,8 @@ if (!isMainThread) {
             const fonts = await Promise.all(document.fonts.map(async font => ({ ...font, data: await fs.readFile(path.join(folder, font.file)) })));
             await fs.writeFile(target, toEpub({ document, images, fonts }, { id: `urn:ink-reader:${id}`, title }));
         },
-        async document({ file, folder, base }) {
-            const { document, fonts } = await convertPdf(await fs.readFile(file), { figures: false }), part = `${folder}.part`;
+        async document({ file, own, folder, base }) {
+            const { document, fonts } = await convertPdf(await fs.readFile(file), { own: own && await fs.readFile(own), figures: false }), part = `${folder}.part`;
             await fs.mkdir(part, { recursive: true });
             const html = documentHtml(document.blocks, { usualSpace: document.measures.space, image: block => `${base}/${pictureName(block)}`, link: page => `#page-${page}` });
             for (const { file: name, data } of fonts) await fs.writeFile(path.join(part, name), data);

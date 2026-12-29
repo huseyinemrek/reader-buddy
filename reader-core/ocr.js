@@ -27,7 +27,11 @@ export function mountOcr(box, id, { getPage = () => 1, pages = 1, onready, askCo
         catch (error) { toast(error.message); }
     };
 
-    const buildForm = ({ text, job, installed, home }) => {
+    const buildForm = ({ text, own, job, installed, home }) => {
+        const opens = h('select', { onchange: async () => {
+            try { await api(address, { method: 'PATCH', body: { own: opens.value === 'own' } }); onready?.(); }
+            catch (error) { toast(error.message); }
+        } }, [['own', 'pdfPanel.opensOwn'], ['read', 'pdfPanel.opensRead']].map(([value, label]) => h('option', { value, selected: (value === 'own') === own }, t(label))));
         const page = Math.max(1, Math.min(pages, getPage()));
         const from = h('input', { type: 'number', min: '1', max: String(pages), value: String(page) });
         const to = h('input', { type: 'number', min: '1', max: String(pages), value: String(pages) });
@@ -69,6 +73,8 @@ export function mountOcr(box, id, { getPage = () => 1, pages = 1, onready, askCo
         return h('form', { class: 'text-layer-form', onsubmit: start },
             job?.state === 'failed' && h('p', { class: 'ocr-failed', role: 'alert' }, t('pdfPanel.lastFailed', { error: job.error })),
             h('p', { class: 'ocr-intro' }, text ? t('pdfPanel.textReadyHint') : t('settings.textLayerIntro')),
+            text && h('label', {}, t('pdfPanel.opensWith'), opens),
+            text && h('p', { class: 'ocr-hint' }, t('pdfPanel.opensHint')),
             h('label', {}, t('settings.textLayerPages'), scope),
             range,
             home && h('label', {}, t('pdfPanel.where'), where),

@@ -4,7 +4,7 @@ import { lineSize, ownLines, ownLinks, applyLinks, readLigatures, withReadings }
 import { findRegions, paintedOn } from './regions.mjs';
 import { fontsOf } from './fonts.mjs';
 import { buildScan } from './scan/build.mjs';
-import { readingIn } from './scan/file.mjs';
+import { isItsText, readingIn } from './scan/file.mjs';
 import { DOTS } from './scan/reader.mjs';
 
 async function outlineOf(pdf) {
@@ -27,16 +27,17 @@ const MEASURES = { body: 10, pitch: 12, space: 0.75 };
 
 /**
  * Returns { document, images, fonts }: fonts are the files of document.fonts with their `data`; images maps a figure's block id to { data, width, height, type }. A page's words are its own, or those
- * the models read of its picture earlier (scan/).
+ * the models read of its picture earlier (scan/). With `own`, the PDF as it was before that reading, a page keeps the text it had.
  */
-export async function convertPdf(bytes, { from = 1, to = Infinity, figures = true, onProgress = () => {} } = {}) {
-    const pdf = await openPdf(bytes);
+export async function convertPdf(bytes, { own = null, from = 1, to = Infinity, figures = true, onProgress = () => {} } = {}) {
+    const pdf = await openPdf(bytes), before = own && await openPdf(own);
     try {
         const { info } = await pdf.getMetadata(), last = Math.min(to, pdf.numPages), earlier = new Map((await readingIn(pdf) || []).map(page => [page.page, page])), pages = [], sizes = [], used = new Map();
         for (let number = from; number <= last; number += 1) {
-            const page = await pdf.getPage(number), { width, height } = page.getViewport({ scale: 1 });
+            const had = await before?.getPage(number), kept = had && isItsText((await had.getTextContent()).items.map(({ str }) => str || '').join(''), (earlier.get(number)?.lines || []).map(({ text }) => text).join(''));
+            const page = kept ? had : await pdf.getPage(number), { width, height } = page.getViewport({ scale: 1 });
             sizes.push({ width, height });
-            if (earlier.has(number)) {
+            if (!kept && earlier.has(number)) {
                 const read = earlier.get(number);
                 pages.push({ ...read, lines: withReadings(read.lines.map(line => ({ ...line, size: lineSize(line) }))) });
             }
@@ -47,7 +48,7 @@ export async function convertPdf(bytes, { from = 1, to = Infinity, figures = tru
                 for (const line of lines) if (!line.stands) letters[(Math.round(line.turn / (Math.PI / 2)) + 4) % 4] += line.text.length;
                 const turn = (4 - letters.indexOf(Math.max(...letters))) % 4;
                 if (turn) { view = page.getViewport({ scale: DOTS, rotation: page.rotate + 90 * turn }); lines = await ownLines(page, view, used); }
-                applyLinks(lines, await ownLinks(page, view, pdf));
+                applyLinks(lines, await ownLinks(page, view, kept ? before : pdf));
                 // A page without a word is shown as it is printed.
                 pages.push({ page: number, width: view.width, height: view.height, lines, painted: await paintedOn(page, view), turn, regions: lines.length ? [] : [{ label: 'image', box: [0, 0, view.width, view.height] }] });
             }
@@ -83,5 +84,5 @@ export async function convertPdf(bytes, { from = 1, to = Infinity, figures = tru
             page.cleanup();
         }
         return { document, images, fonts };
-    } finally { await pdf.loadingTask.destroy(); }
+    } finally { await Promise.all([pdf, before].map(file => file?.loadingTask.destroy())); }
 }

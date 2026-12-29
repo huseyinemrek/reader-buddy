@@ -10,7 +10,7 @@ export function createOcrController({ auth }) {
         getStatus: req => {
             const { id } = req.params;
             const book = req.library.find(id);
-            return { json: { installed: req.library.ocr.installed(), home: homeFor(req), text: Boolean(book.text_file), job: req.library.ocr.status(req.library.reader, id) } };
+            return { json: { installed: req.library.ocr.installed(), home: homeFor(req), text: Boolean(book.text_file), own: Boolean(book.own_text), job: req.library.ocr.status(req.library.reader, id) } };
         },
         start: async req => {
             const { id } = req.params;
@@ -20,6 +20,13 @@ export function createOcrController({ auth }) {
             const started = ocr.start({ reader, book: id, input: pages && book.text_file || book.file, output: `${id}-text-${Date.now()}.pdf`, pages, place });
             if (!started) throw new Refusal(409, 'server.ocrAlreadyRunning');
             return { status: 202, json: {} };
+        },
+        chooseText: async req => {
+            const book = req.library.find(req.params.id), { own } = await body(req);
+            if (!book.text_file) throw new Refusal(404, 'server.noTextPdf');
+            if (typeof own !== 'boolean') throw new Refusal(400, 'server.badOcrRequest');
+            await req.library.chooseText(book, own);
+            return { json: {} };
         },
         // Stops what runs; when nothing does, takes the text away.
         cancelOrRemove: async req => {

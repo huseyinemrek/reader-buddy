@@ -46,6 +46,14 @@ test('a reading is kept in the PDF, found by any viewer, and the document is mad
     const { document } = await convertPdf(kept, { figures: false });
     assert.deepEqual(document.blocks.map(({ type, page }) => [type, page]), [['paragraph', 1], ['code', 2]], 'a page with its own text stays as it is, the read one comes from the models');
     assert.equal(document.blocks[1].inlines.map(({ text }) => text).join(''), 'int lamp;\n    şu ışık;');
+    // Both pages were read, though the first had words: it keeps them when the PDF from before is given too.
+    const own = makePdf([[['Own words of page one.', 60, 540]], []]), both = await writeReading(own, [{ ...reading[0], page: 1, lines: [line('Read words.', 100, 105)] }, ...reading], () => (x, y) => [x * scale, 600 - y * scale]);
+    const first = async before => (await convertPdf(both, { own: before, figures: false })).document.blocks.map(({ page, inlines }) => [page, inlines.map(({ text }) => text).join('')]);
+    assert.deepEqual(await first(own), [[1, 'Own words of page one.'], [2, 'int lamp;\n    şu ışık;']]);
+    assert.deepEqual((await first(null))[0], [1, 'Read words.']);
+    // Somebody's note on a scan is not the text of the page.
+    const noted = makePdf([[['ok?', 60, 540]], []]), over = await writeReading(noted, [{ ...reading[0], page: 1 }], () => (x, y) => [x * scale, 600 - y * scale]);
+    assert.match((await convertPdf(over, { own: noted, figures: false })).document.blocks.map(({ inlines }) => inlines?.map(({ text }) => text).join('')).join(''), /int lamp;/u);
     // Read again: the new reading takes the place of the old one.
     const again = await openPdf(await writeReading(kept, [{ ...reading[0], lines: [] }], () => (x, y) => [x, y]));
     assert.deepEqual((await readingIn(again))[0].lines, []); await again.loadingTask.destroy();
