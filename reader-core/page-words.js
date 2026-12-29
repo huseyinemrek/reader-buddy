@@ -4,8 +4,8 @@ import { h, api } from './ui.js';
 import { fold } from './fold.js';
 import { t } from '../frontend/src/i18n/index.js';
 
-const STYLE = `:host { position: absolute; inset: 0; container-type: inline-size; cursor: text; user-select: text; -webkit-user-select: text; }
-span, br { position: absolute; color: transparent; white-space: pre; line-height: 1; transform-origin: 0 0; font-family: sans-serif; }
+const STYLE = `:host { position: absolute; inset: 0; container-type: inline-size; pointer-events: none; user-select: text; -webkit-user-select: text; }
+span, br { position: absolute; pointer-events: auto; cursor: text; color: transparent; white-space: pre; line-height: 1; transform-origin: 0 0; font-family: sans-serif; }
 span::selection { color: transparent; background: rgba(45, 118, 230, .3); }
 br::selection { background: none; }
 ::highlight(word) { color: transparent; background-color: rgba(255, 200, 30, .42); text-decoration: underline; text-decoration-color: rgba(180, 110, 0, .85); text-decoration-thickness: 2px; }`;
@@ -63,14 +63,43 @@ function rangesFor(index, from, to) {
     return ranges;
 }
 
+/**
+ * How far each run reaches beyond its letters, [up, right, down, left]: half the way to the next line and to what stands beside it, or
+ * to the edge of the page where nothing does. So a pointer between two lines still touches one of them; where it touched nothing, a
+ * selection drawn by hand leapt to the end of the page. No run reaches over the letters of another.
+ * `runs`: [left, top, width, height], all in parts of the page's width; `high` is the page's height.
+ */
+export function reachesOf(runs, high) {
+    const all = runs.map(([left, top, width, height]) => ({ left, top, right: left + width, bottom: top + height })), rows = [];
+    for (const run of [...all].sort((a, b) => a.top - b.top)) {
+        const row = rows.at(-1);
+        if (row && (row.top + row.bottom) / 2 > run.top && (run.top + run.bottom) / 2 < row.bottom) { row.runs.push(run); row.bottom = Math.max(row.bottom, run.bottom); } else rows.push({ top: run.top, bottom: run.bottom, runs: [run] });
+    }
+    rows.forEach((row, i) => {
+        const next = (run, by) => { for (let j = i + by; rows[j]; j += by) if (rows[j].runs.some(one => run.left < one.right && one.left < run.right)) return rows[j]; return null; };
+        for (const run of row.runs) {
+            const above = next(run, -1), below = next(run, 1);
+            run.from = Math.min(run.top, above ? (row.top + above.bottom) / 2 : 0); run.to = Math.max(run.bottom, below ? (row.bottom + below.top) / 2 : high);
+        }
+    });
+    return all.map(run => {
+        let left = 2 * run.left, right = 2 * (1 - run.right);   // (halved below, like the way to a neighbour)
+        for (const other of all) if (other !== run && other.top < run.to && other.bottom > run.from) {
+            if (other.left + other.right > run.left + run.right) right = Math.min(right, other.left - run.right); else left = Math.min(left, run.left - other.right);
+        }
+        return [run.top - run.from, Math.max(0, right / 2), run.to - run.bottom, Math.max(0, left / 2)];
+    });
+}
+
 /** Puts them on `sheet`, the page `number` of the book `id`. Returns `{ locate }` for highlighting without exposing the closed shadow root. */
 export async function addWords(sheet, id, number) {
     const { words, links } = await api(`/books/${id}/pages/${number}/words`), host = h('div', { class: 'page-words', 'aria-hidden': 'true', 'data-tts-ignore': 'true' }), root = host.attachShadow({ mode: 'closed' });
     pen.font = '100px sans-serif';
-    const spans = [];
-    root.append(h('style', {}, STYLE), ...words.flatMap(([text, x, y, size, long, angle, ends, down]) => {
+    const spans = [], high = sheet.offsetHeight / sheet.offsetWidth || 1, level = words.filter(([, , , , , angle, , down]) => !angle && !down), reaches = new Map(reachesOf(level.map(([, x, y, size, long]) => [x, y * high, long, size]), high).map((reach, i) => [level[i], reach]));
+    root.append(h('style', {}, STYLE), ...words.flatMap(run => {
+        const [text, x, y, size, long, angle, ends, down] = run, [up, right, below, left] = reaches.get(run) || [0, 0, 0, 0], room = value => `${100 * value}cqw`;
         const stretch = 100 * long / (size * (down ? 100 * [...text].length : pen.measureText(text).width) || 1);
-        const word = h('span', { style: `left: ${100 * x}%; top: ${100 * y}%; font-size: ${100 * size}cqw; ${down ? 'writing-mode: vertical-rl; ' : ''}transform: rotate(${angle}rad) ${down ? 'scaleY' : 'scaleX'}(${stretch})` }, text);
+        const word = h('span', { style: `left: ${100 * x}%; top: ${100 * y}%; font-size: ${100 * size}cqw; ${down ? 'writing-mode: vertical-rl; ' : ''}margin: ${room(-up)} 0 0 ${room(-left / stretch)}; padding: ${[up, right / stretch, below, left / stretch].map(room).join(' ')}; transform-origin: ${room(left / stretch)} ${room(up)}; transform: rotate(${angle}rad) ${down ? 'scaleY' : 'scaleX'}(${stretch})` }, text);
         spans.push(word);
         return ends ? [word, h('br')] : [word];
     }));

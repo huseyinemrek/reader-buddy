@@ -276,6 +276,32 @@ test('a page that needs no scroll bar is reached from one that does, and left ag
     assert.deepEqual(problems, []);
 });
 
+test('a selection drawn over the printed page follows the pointer, also between the lines and past their ends', { skip }, async t => {
+    const { page, read, add, problems } = await openSite(t, 1100), lines = ['First line of the printed page, a long one.', 'Second line of it, long as well as the first.', 'Third.', 'Fourth line, which is a long one once again.', 'Fifth line, where the pointer goes down first.'];
+    const book = await add('drawn.pdf', makePdf([[...lines.map((text, i) => [text, 60, 540 - 40 * i]), ['Far below them stands the last line of the page.', 60, 80]]]));
+    // The words are out of reach of the page itself, so the test keeps their root.
+    await page.evaluateOnNewDocument(() => {
+        localStorage.setItem('look.now', JSON.stringify({ pdf: 'original' }));
+        const { attachShadow } = Element.prototype;
+        Element.prototype.attachShadow = function (options) { const root = attachShadow.call(this, { ...options, mode: 'open' }); if (this.className === 'page-words') globalThis.words = root; return root; };
+    });
+    await read(book);
+    await page.waitForFunction(() => globalThis.words?.querySelectorAll('span').length > 5);
+    const boxes = await page.evaluate(() => [...globalThis.words.querySelectorAll('span')].map(span => { const range = document.createRange(); range.selectNodeContents(span); const { left, right, top, bottom } = range.getBoundingClientRect(); return { left, right, top, bottom }; }));
+    const chosen = () => page.evaluate(() => { const selection = globalThis.words.getSelection(); return selection.rangeCount ? String(selection).replace(/\s+/gu, ' ').trim() : ''; }), from = boxes[4], x = from.left + 150;
+    await page.mouse.move(x, (from.top + from.bottom) / 2); await page.mouse.down();
+    let before = 0;
+    for (let y = from.top; y > boxes[0].top; y -= 4) {   // straight up, past the end of the short third line
+        await page.mouse.move(x, y);
+        const now = await chosen();
+        assert.ok(now.length >= before - 1 && !now.includes('last line'), `at ${Math.round(y)} it leapt: ${now}`);
+        before = now.length;
+    }
+    await page.mouse.up();
+    assert.match(await chosen(), /printed page, a long one\. Second line .* Third\. Fourth line, .* Fifth line/u);
+    assert.deepEqual(problems, []);
+});
+
 test('a note of the old reader is found by its words', { skip }, async t => {
     const { page, add, call, site, problems } = await openSite(t), book = await add('x.epub', makeEpub());
     await call('POST', `/books/${book.id}/notes`, { quote: '2.30 The lamp stood by the window', text: '', place: { section: 1, char: 12 } });   // the count is far off

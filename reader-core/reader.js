@@ -304,16 +304,17 @@ export class Reader {
         this.tell(this.place);
     }
     resized() {
-        const { clientWidth, clientHeight } = this.view.screen, shape = `${clientWidth} ${clientHeight}`, place = this.place;
+        const { view, place } = this, { screen } = view, shape = `${screen.clientWidth} ${screen.clientHeight}`;
         if (shape === this.shape) return;
         this.shape = shape;
+        // A page that was just turned to may need a scroll bar the one before had none of. The place is still on that one: the new page stays, at its head or its foot.
+        const turned = !this.printed && view.single && place && !view.leaf?.contains(view.find(place)), foot = turned && screen.scrollTop > 0 && view.atEdge(1);
         this.layOut();
-        if (place) this.view.goTo(place);
+        if (foot) screen.scrollTop = screen.scrollHeight;
+        else if (place && !turned) view.goTo(place);
     }
     update() {
         if (!this.ready) return;
-        // A page that was turned may need a scroll bar the one before had none of: the size to lay out for has changed, but the place to keep is on the new page.
-        if (!this.printed && this.view.single && this.place && !this.view.leaf?.contains(this.view.find(this.place))) this.place = this.view.here();
         this.resized();
         if (!this.printed) this.place = this.view.here();
         if (!this.place) return;

@@ -47,11 +47,22 @@ def pieces_of(gray):
 PICTURES = {"image", "chart"}
 
 
+def frames_round(boxes, dark, pieces):
+    """The ink of the plain frames drawn round these boxes: pieces about them with nothing in their own middle."""
+    marks, ink = cv2.connectedComponents(dark.astype(np.uint8))[1], 0
+    for at, (left, top, wide, high, own) in enumerate(pieces.tolist(), 1):
+        if any(wide >= box[2] - box[0] and high >= box[3] - box[1] and holds([left, top, left + wide, top + high], box) for box in boxes):
+            middle = marks[top + high // 4:top + high - high // 4, left + wide // 4:left + wide - wide // 4]
+            ink += own if not (middle == at).any() else 0
+    return ink
+
+
 def placed(found, picture, pieces):
     """The regions that stand, of all the model proposes.
     Nothing it says is dropped for being unsure: the surest region takes its place first, and one it is less sure of stands where most of what is printed is still free.
     Formulas within a line lie in the regions of the text, so they only make way for each other.
-    A picture is no second name for the words on it, or for a part of it: it takes their place if, as sure as the model is of each, it tells more of what is printed there."""
+    A picture is no second name for the words on it, or for a part of it: it takes their place if, as sure as the model is of each, it tells more of what is printed there.
+    A plain frame round words is no picture."""
     # What is printed in one piece belongs to the region its middle lies in.
     kept = []
     x, y, ink, free = pieces[:, 0] + pieces[:, 2] / 2, pieces[:, 1] + pieces[:, 3] / 2, pieces[:, 4], np.ones(len(pieces), bool)
@@ -61,7 +72,7 @@ def placed(found, picture, pieces):
     for one in sorted(found, key=lambda region: -region["score"]):
         rivals = [other for other in kept if one.get("inline") == other.get("inline") and (holds(one["box"], other["box"]) or holds(other["box"], one["box"]))]
         if rivals:
-            if one["label"] not in PICTURES or not all(holds(one["box"], other["box"]) for other in rivals) or said(one) <= sum(map(said, rivals)):
+            if one["label"] not in PICTURES or not all(holds(one["box"], other["box"]) for other in rivals) or said(one) - one["score"] * frames_round([other["box"] for other in rivals], dark, pieces) <= sum(map(said, rivals)):
                 continue
             kept = [other for other in kept if not any(other is rival for rival in rivals)]
             free &= ~within(one["box"])
