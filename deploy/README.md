@@ -25,6 +25,19 @@ If the new release does not answer, the one before is started again. The first i
 
 Accounts of AI companies are not brought over; each reader connects theirs again.
 
+## Scanned books
+
+The packages that read pictures of pages stand beside the application, so that a new release leaves them alone:
+
+```sh
+sudo apt-get install python3-venv
+sudo python3 -m venv /opt/reader/ocr
+sudo /opt/reader/ocr/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu   # without a graphics card
+sudo /opt/reader/ocr/bin/pip install -r /opt/reader/ink/document/scan/requirements.txt
+```
+
+Then `OCR_PYTHON=/opt/reader/ocr/bin/python` goes into the settings. The user `reader` may not write into that folder, so read any page once with `sudo` to fetch the models of RapidOCR; the others come to the home of `reader` on first use.
+
 ## Reading at home
 
 Scanned books are read faster on a computer with a graphics card. It asks the server for work; no port is opened at home. In a copy of this folder at home, `.env` holds the same `WORKER_SECRET` and either `VPS_URL=https://…` or, for a tunnel, `SSH_HOST`, `SSH_USER`, `SSH_KEY_FILE` (and `SSH_PORT`, `SSH_REMOTE_PORT` with the port of the server). Then:
@@ -33,4 +46,4 @@ Scanned books are read faster on a computer with a graphics card. It asks the se
 npm run worker
 ```
 
-In the menu for making the text, choose “My computer”. A book whose reading was cut off, here or at home, goes on from the page it had come to.
+In the menu for making the text, choose “My computer”; only an administrator of the site has that choice. A book whose reading was cut off, here or at home, goes on from the page it had come to.

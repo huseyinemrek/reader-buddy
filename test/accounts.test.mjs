@@ -54,8 +54,8 @@ function signToken(claims = {}, { key = goodKey.privateKey, header = { alg: 'RS2
 
 const bearer = (token, extra = {}) => ({ Authorization: `Bearer ${token}`, ...extra });
 
-const startAuthServer = (t, { auth = {}, limits, adminUsers } = {}) => startServer(t, {
-    env: {},
+const startAuthServer = (t, { auth = {}, env = {}, limits, adminUsers } = {}) => startServer(t, {
+    env,
     auth: {
         projectId: PROJECT_ID,
         firebaseConfig: { configured: true, projectId: PROJECT_ID, apiKey: 'test-api-key', authDomain: `${PROJECT_ID}.firebaseapp.com`, messagingSenderId: '', appId: '' },
@@ -219,6 +219,16 @@ test('per-account rate limit returns 429 with Retry-After without blocking other
     assert.equal(gate.queued, 0);
     releaseSecond();
     assert.equal(gate.running, 0);
+});
+
+test('only an administrator may give a book to the home computer', async t => {
+    const { call } = await startAuthServer(t, { auth: { adminUids: ['uid-admin'] }, env: { WORKER_SECRET: 'a-secret' } });
+    const asked = async uid => {
+        const who = bearer(signToken({ sub: uid, email: `${uid}@example.com`, email_verified: true })), { id } = (await call('POST', '/books?name=b.pdf', SMALL_PDF, who)).json;
+        return [(await call('GET', `/books/${id}/ocr`, undefined, who)).json.home, (await call('POST', `/books/${id}/ocr`, { place: 'home' }, who)).status];
+    };
+    assert.deepEqual(await asked('uid-admin'), [{ ready: false }, 202]);
+    assert.deepEqual(await asked('uid-bob'), [null, 400]);
 });
 
 test('admin authorization requires UID or verified email, and manages access, books, accounts, and Firebase users', async t => {

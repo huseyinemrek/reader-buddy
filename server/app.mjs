@@ -139,7 +139,7 @@ export function createApp({
     expressApp.use(createBooksRouter({ controller: createBooksController(limits.quota), limits, upload }));
     expressApp.use(createReadingRouter({ controller: createReadingController(), limits }));
     expressApp.use(createMarksRouter({ controller: createMarksController() }));
-    expressApp.use(createOcrRouter({ controller: createOcrController(), limits }));
+    expressApp.use(createOcrRouter({ controller: createOcrController({ auth }), limits }));
     expressApp.use(createChatsRouter({ controller: createChatsController(), limits }));
     expressApp.use(createWikiRouter({ controller: createWikiController() }));
     expressApp.use(createMapRouter({ controller: createMapController(), limits }));

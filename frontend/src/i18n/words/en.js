@@ -924,7 +924,7 @@ const en = {
         placeHere: 'This server',
         placeHome: 'My computer',
         placeHomeOff: 'My computer (not connected now; starts when it is)',
-        notInstalled: 'This server can’t make text: the reading environment (Python) is not installed.',
+        notInstalled: 'Making text from scanned pages is turned off on this site for now.',
         badRange: 'Choose a valid page range between 1 and {total}.',
         skippedOne: '1 page is already made at this level.',
         clearConfirm: 'Delete all the text made for this PDF, the searchable PDF and the EPUB made from it? The original PDF stays.',

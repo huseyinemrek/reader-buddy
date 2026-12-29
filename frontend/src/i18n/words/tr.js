@@ -902,7 +902,7 @@ const tr = {
         placeHere: 'Bu sunucuda',
         placeHome: 'Bilgisayarımda',
         placeHomeOff: 'Bilgisayarımda (şu an bağlı değil, bağlanınca başlar)',
-        notInstalled: 'Bu sunucuda metin üretilemiyor: okuma ortamı (Python) kurulu değil.',
+        notInstalled: 'Taranmış sayfalardan metin üretme bu sitede şu an kapalı.',
         badRange: '1–{total} arasında geçerli bir sayfa aralığı seçin.',
         clearConfirm: 'Bu PDF için üretilen bütün metin, metinli PDF ve ondan yapılan EPUB silinsin mi? Kaynak PDF kalır.',
         cleared: 'Metin katmanı silindi.',
