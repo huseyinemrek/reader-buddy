@@ -70,6 +70,9 @@ export class BookView {
         if (!box.width && !box.height) return this.arrived?.place || { index: 0, block: keyOf(this.blocks[0]), char: 0 };
         const inView = (rect, part) => part ? this.partInView(part, rect, box) : this.paged ? rect.right > box.left + 2 && rect.width > 0 : rect.bottom > box.top + 14;
         const [from, to] = this.single && this.range || [0, this.blocks.length], index = firstWhere(to, i => inView(this.blocks[i].getBoundingClientRect(), this.partOf(this.blocks[i])), from), element = this.blocks[index], part = this.partOf(element), length = element.textContent.length;
+        // The words of a picture stand anywhere in it, and what is between them nowhere: the first that is seen, or its beginning when all are.
+        const words = [...element.querySelectorAll('.placed > span')], seen = words.findIndex(word => inView(word.getBoundingClientRect(), part));
+        if (words.length) return { index, block: keyOf(element), char: seen < 0 ? length - 1 : seen && letterAt(element, words[seen].firstChild, 0) };
         return { index, block: keyOf(element), char: length ? firstWhere(length, i => inView(rangeOf(element, i).getBoundingClientRect(), part)) : 0 };
     }
     partOf(element) { const part = this.ways.size && element.closest('.way'); return this.ways.has(part) ? part : null; }

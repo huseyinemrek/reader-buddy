@@ -51,19 +51,17 @@ def placed(found, picture, pieces):
     """The regions that stand, of all the model proposes.
     Nothing it says is dropped for being unsure: the surest region takes its place first, and one it is less sure of stands where most of what is printed is still free.
     Formulas within a line lie in the regions of the text, so they only make way for each other.
-    A picture is no second name for the words on it. Where they stand on print and not on paper, it takes their place if, as sure as it is, it says more of what is printed there."""
+    A picture is no second name for the words on it, or for a part of it: it takes their place if, as sure as the model is of each, it tells more of what is printed there."""
     # What is printed in one piece belongs to the region its middle lies in.
     kept = []
     x, y, ink, free = pieces[:, 0] + pieces[:, 2] / 2, pieces[:, 1] + pieces[:, 3] / 2, pieces[:, 4], np.ones(len(pieces), bool)
     within = lambda box: (x >= box[0]) & (x <= box[2]) & (y >= box[1]) & (y <= box[3])
     dark = printed(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY))
-    print_in = lambda region: dark[region["box"][1]:region["box"][3], region["box"][0]:region["box"][2]]
-    said = lambda region: region["score"] * print_in(region).sum()
-    on_it = lambda region, other: other["label"] not in PICTURES and holds(region["box"], other["box"]) and print_in(other).mean() > 0.5
+    said = lambda region: region["score"] * dark[region["box"][1]:region["box"][3], region["box"][0]:region["box"][2]].sum()
     for one in sorted(found, key=lambda region: -region["score"]):
         rivals = [other for other in kept if one.get("inline") == other.get("inline") and (holds(one["box"], other["box"]) or holds(other["box"], one["box"]))]
         if rivals:
-            if one["label"] not in PICTURES or not all(on_it(one, other) for other in rivals) or said(one) <= sum(map(said, rivals)):
+            if one["label"] not in PICTURES or not all(holds(one["box"], other["box"]) for other in rivals) or said(one) <= sum(map(said, rivals)):
                 continue
             kept = [other for other in kept if not any(other is rival for rival in rivals)]
             free &= ~within(one["box"])

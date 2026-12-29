@@ -41,10 +41,10 @@ const inlineHtml = (inlines, link) => inlines.map(run => {
     return href ? `<a href="${escape(href)}"${external}>${html}</a>` : html;
 }).join('');
 
-/** @param image (block) => the address of a figure's picture; @param link (page) => the address of a page */
-export function documentHtml(blocks, { image, link = page => `#page-${page}`, usualSpace = 0,
+/** @param image (block) => the address of a figure's picture; @param link (page) => the address of a page; @param placed whether the words of a picture stand where they are printed in it */
+export function documentHtml(blocks, { image, link = page => `#page-${page}`, usualSpace = 0, placed = false,
     grids = new Map(blocks.filter(block => block.grid).map(block => [block.colGroup, block.grid])) } = {}) {
-    const out = [];
+    const out = [], rounded = value => Math.round(100 * value) / 100;
     let list = null, open = false, way = null, colGroup = null, column = null;
     const closeList = () => { while (list) { out.push('</li></ul>'); list = list.up; } };
     const turnTo = next => { if (next === way) return; closeList(); if (way) out.push('</div>'); if (next) out.push(`<div class="way ${next}">`); way = next; };   // words stand as they do on the printed page
@@ -114,7 +114,10 @@ export function documentHtml(blocks, { image, link = page => `#page-${page}`, us
             out.push(`<figure${attributes('table', block.plain ? 'plain' : 'ruled')}><table>${block.header ? `<thead>${row(block.rows[0], 'th')}</thead>` : ''}<tbody>${body.map(cells => row(cells, 'td')).join('')}</tbody></table></figure>`);
         } else {
             // The words in a picture stand behind it, unseen, a line each: they are read aloud, found and copied like any others. (A formula is no words.)
-            const words = (block.text || []).filter(line => line.trim()), said = words.length && block.kind !== 'formula-picture' ? `<span class="said">\n${words.map(escape).join('\n')}</span>` : '';
+            const words = (block.text || []).filter(line => line.trim()), unseen = words.length && block.kind !== 'formula-picture', { x0, x1, y0, y1 } = block.box || {}, high = (y1 - y0) / (x1 - x0), there = placed && !block.lying && block.places;
+            /** A line with each word where it is printed, as large as its place lets it be. */
+            const set = (line, places) => { let at = 0; return places.map(([from, to, left, top, wide, tall]) => { const before = line.slice(at, from); at = to; return `${escape(before)}<span style="left: ${rounded(100 * left)}%; top: ${rounded(100 * top)}%; font-size: ${rounded(100 * Math.min(tall * high, wide / (0.6 * (to - from))))}cqw">${escape(line.slice(from, to))}</span>`; }).join('') + escape(line.slice(at)); };
+            const lines = there ? block.text.flatMap((line, i) => line.trim() ? [set(line, block.places[i])] : []) : words.map(escape), said = unseen ? `<span class="said${there ? ' placed' : ''}">\n${lines.join('\n')}</span>` : '';
             out.push(`<figure${attributes(block.kind)}><img src="${escape(image(block))}" alt="${said ? '' : escape(words.join(' '))}" />${said}</figure>`);
         }
     }

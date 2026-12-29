@@ -19,6 +19,8 @@
 .document pre { margin: 0; white-space: pre-wrap; }
 .document div.formula { display: flex; align-items: center; margin: 0; } .document div.formula > :first-child { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; } .document div.formula math { width: max-content; margin: 0; } .document div.formula > .label { margin-left: 1em; }
 .document figure > .said { display: block; block-size: 1px; overflow: hidden; font-size: 1px; line-height: 1px; clip-path: inset(50%); }
+.document figure:has(> .placed) { position: relative; } .document figure > .said.placed { position: absolute; inset: 0; block-size: auto; clip-path: none; container-type: inline-size; color: transparent; pointer-events: none; }
+.document .placed > span { position: absolute; line-height: 1; white-space: pre; pointer-events: auto; cursor: text; } .document .placed > span::selection { color: transparent; background: rgba(45, 118, 230, .3); }
 .document p.aside { line-height: 1.4; opacity: .55; }
 .document p.aside.center { text-align: center; }
 .document p.aside.right { text-align: right; }

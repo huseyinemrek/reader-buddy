@@ -59,7 +59,7 @@ if (!isMainThread) {
         async document({ file, own, folder, base }) {
             const { document, fonts } = await convertPdf(await fs.readFile(file), { own: own && await fs.readFile(own), figures: false }), part = `${folder}.part`;
             await fs.mkdir(part, { recursive: true });
-            const html = documentHtml(document.blocks, { usualSpace: document.measures.space, image: block => `${base}/${pictureName(block)}`, link: page => `#page-${page}` });
+            const html = documentHtml(document.blocks, { placed: true, usualSpace: document.measures.space, image: block => `${base}/${pictureName(block)}`, link: page => `#page-${page}` });
             for (const { file: name, data } of fonts) await fs.writeFile(path.join(part, name), data);
             const { contents, measures, title, pages } = document, style = fontCss(fonts, { at: base, scope: '.document', chosen: ':root[data-font="book"] .document', rest: 'var(--font)' });
             await fs.writeFile(path.join(part, 'content.json'), JSON.stringify({ format: 'pdf', title, pages: pages.length, sizes: pages.map(({ width, height }) => [Math.round(width), Math.round(height)]), contents, measures, html, style }));

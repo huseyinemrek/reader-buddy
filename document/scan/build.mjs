@@ -174,6 +174,17 @@ function sideBySide(parts, rtl, skip = part => Boolean(part.column)) {
     return out;
 }
 
+/** Where the words of a line stand in a picture: [from, to] of its letters, and the left, top, width and height as parts of the picture's. */
+function placesOf({ text, words }, { x0, y0, x1, y1 }) {
+    let at = 0;
+    return words.flatMap(({ text: word, box }) => {
+        const from = text.indexOf(word, at), part = (value, start, end) => Math.round(1e4 * (value - start) / (end - start)) / 1e4;
+        if (!word || from < 0) return [];
+        at = from + word.length;
+        return [[from, at, part(box[0], x0, x1), part(box[1], y0, y1), part(box[2] - box[0], 0, x1 - x0), part(box[3] - box[1], 0, y1 - y0)]];
+    });
+}
+
 /** `pages`: [{ page, width, height, lines, regions }]. Gives { blocks, doubts }. Everything that was read is in the blocks; `doubts` only lists
  * what the recogniser was not sure of. */
 export function buildScan(found) {
@@ -236,8 +247,9 @@ export function buildScan(found) {
             if (!written.length && lines.some(line => holds(box, line.box))) continue;   // its words stand elsewhere
             if (PICTURE.has(label) || !written.length) {   // a part nothing was read of is shown as it is printed
                 // It reaches as far as the words that are printed in it.
-                const inner = [box, ...written.map(row => row.box)], most = (reach, at) => reach(...inner.map(one => one[at]));
-                blocks.push({ ...block, box: { x0: Math.max(0, most(Math.min, 0) - EDGE), y0: Math.max(0, most(Math.min, 1) - EDGE), x1: most(Math.max, 2) + EDGE, y1: most(Math.max, 3) + EDGE }, type: 'figure', ...(label === 'formula' && { kind: 'formula-picture' }), text: written.flatMap(row => row.lines.map(({ text }) => text)) });
+                const inner = [box, ...written.map(row => row.box)], most = (reach, at) => reach(...inner.map(one => one[at])), said = written.flatMap(row => row.lines);
+                const reach = { x0: Math.max(0, most(Math.min, 0) - EDGE), y0: Math.max(0, most(Math.min, 1) - EDGE), x1: most(Math.max, 2) + EDGE, y1: most(Math.max, 3) + EDGE };
+                blocks.push({ ...block, box: reach, type: 'figure', ...(label === 'formula' && { kind: 'formula-picture' }), text: said.map(({ text }) => text), places: said.map(line => placesOf(line, reach)) });
                 continue;
             }
             if (label === 'grid') {   // the drawn lines say which cell a word is in

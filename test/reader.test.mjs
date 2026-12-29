@@ -13,8 +13,8 @@ const puppeteer = await import('puppeteer').then(module => module.default, () =>
 const FULL = 'the lamp stood by the window and the rain went on all through';
 const PAGES = Array.from({ length: 12 }, (_, p) => [[`Part ${p + 1}`, 60, 540, 18], ...Array.from({ length: 30 }, (_, i) => [`${p + 1}-${i + 1} ${FULL}`, 60, 510 - i * 15])]);
 
-async function openSite(t, width = 1000, more = {}) {
-    const server = await startServer(t, more), browser = await puppeteer.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] }), page = await browser.newPage(), problems = [];
+async function openSite(t, width = 1000, { bars = false, ...more } = {}) {
+    const server = await startServer(t, more), browser = await puppeteer.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'], ...(bars && { ignoreDefaultArgs: ['--hide-scrollbars'] }) }), page = await browser.newPage(), problems = [];
     t.after(() => browser.close());
     await page.setViewport({ width, height: 800 });
     page.on('pageerror', error => problems.push(String(error)));
@@ -257,6 +257,22 @@ test('which text a PDF opens with is chosen in the library and in the reader', {
     assert.equal(await page.$eval('.text-layer-form select:has(option[value="own"])', select => select.value), 'read');
     await page.select('.text-layer-form select:has(option[value="own"])', 'own');
     await shows('Words of its own.');
+    assert.deepEqual(problems, []);
+});
+
+test('a page that needs no scroll bar is reached from one that does, and left again', { skip }, async t => {
+    const { page, read, add, problems } = await openSite(t, 1000, { bars: true }), long = Array.from({ length: 40 }, (_, i) => [`Line ${i + 1} of a page that is longer than the screen.`, 60, 560 - 13 * i, 10]);
+    const book = await add('bars.pdf', makePdf([[['The first short page.', 60, 540]], long, [['The second short page.', 60, 540]], long, [['The last page.', 60, 540]]]));
+    await page.evaluateOnNewDocument(() => localStorage.setItem('look.now', JSON.stringify({ pdf: 'text', mode: 'paged', size: 26 })));
+    await read(book);
+    const now = async () => Number(/(\d+) \/ 5/u.exec(await page.$eval('.where', element => element.textContent))[1]), turned = [];
+    assert.ok(await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('div')); probe.style.cssText = 'overflow: scroll; width: 100px'; const wide = probe.offsetWidth - probe.clientWidth; probe.remove(); return wide > 0; }), 'scroll bars take room here');
+    for (const key of [...Array(4).fill('ArrowRight'), ...Array(4).fill('ArrowLeft')]) { await page.keyboard.press(key); await new Promise(resolve => setTimeout(resolve, 250)); turned.push(await now()); }
+    assert.deepEqual(turned, [2, 3, 4, 5, 4, 3, 2, 1]);
+    // Pushing the wheel back begins at the foot of a page.
+    await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.evaluate(() => { document.querySelector('.view').scrollTop = 0; }); await page.mouse.move(500, 400);
+    await new Promise(resolve => setTimeout(resolve, 500)); await page.mouse.wheel({ deltaY: -200 }); await new Promise(resolve => setTimeout(resolve, 600));
+    assert.equal(await now(), 3); await page.mouse.wheel({ deltaY: -200 }); await new Promise(resolve => setTimeout(resolve, 600)); assert.equal(await now(), 2);
     assert.deepEqual(problems, []);
 });
 
@@ -775,6 +791,25 @@ test('the words in a picture are read aloud, and the picture is marked meanwhile
     await click('Sesli Oku');
     await page.waitForFunction(() => document.querySelector('figure.spoken'));
     assert.match(asked[0], /^Fig\. 5 Layers, High Memory, Timers and Interrupts\b/u);
+    assert.deepEqual(problems.filter(problem => !/data:|ERR_/u.test(problem)), []);
+});
+
+test('a word of a picture is marked where it is printed while it is read aloud', { skip }, async t => {
+    const speech = { voices: async () => [{ name: 'en-US-AvaNeural', locale: 'en-US' }], say: async () => ({ audio: silence(4000), words: [[0, 0], [5, 1500]] }) };
+    const { page, read, click, add, problems } = await openSite(t, 1000, { speech }), book = await add('x.pdf', makePdf(PAGES)), picture = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='900'/>";
+    const html = documentHtml([{ id: 'b1', page: 1, start: true, type: 'figure', box: { x0: 0, y0: 0, x1: 600, y1: 900 }, text: ['FROM DEMONS', 'to Dracula, it says'], places: [[[0, 4, .3, .2, .3, .1], [5, 11, .2, .6, .5, .1]], [[0, 2, .1, .8, .1, .05], [3, 11, .3, .8, .4, .05]]] }], { image: () => picture, placed: true });
+    await page.evaluateOnNewDocument(html => { localStorage.setItem('look.now', JSON.stringify({ pdf: 'text' })); const { json } = Response.prototype; Response.prototype.json = async function () { const data = await json.call(this); if (data?.format === 'pdf' && data.html) Object.assign(data, { html, contents: [], pages: 1 }); return data; }; }, html);
+    await read(book);
+    await page.addStyleTag({ content: '.view figure { width: 600px; } .view figure > img { width: 600px; height: 900px; }' });   // (a picture from data: is not let in)
+    await click('Sesli Oku');
+    /** Where the word being read is marked, as parts of the picture. */
+    const marked = () => page.evaluate(() => { const [range] = CSS.highlights.get('word') || [], box = document.querySelector('.view figure').getBoundingClientRect(), at = range?.getBoundingClientRect(); return at && { word: String(range), left: (at.left - box.left) / box.width, top: (at.top - box.top) / box.height }; });
+    for (const [word, left, top] of [['FROM', .3, .2], ['DEMONS', .2, .6]]) {
+        await page.waitForFunction(word => String([...CSS.highlights.get('word') || []][0] || '') === word, {}, word);
+        const at = await marked();
+        near(at.left, left, .02); near(at.top, top, .03);
+    }
+    assert.equal(await page.$eval('.placed > span', word => getComputedStyle(word).color), 'rgba(0, 0, 0, 0)', 'unseen');
     assert.deepEqual(problems.filter(problem => !/data:|ERR_/u.test(problem)), []);
 });
 

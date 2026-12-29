@@ -312,6 +312,8 @@ export class Reader {
     }
     update() {
         if (!this.ready) return;
+        // A page that was turned may need a scroll bar the one before had none of: the size to lay out for has changed, but the place to keep is on the new page.
+        if (!this.printed && this.view.single && this.place && !this.view.leaf?.contains(this.view.find(this.place))) this.place = this.view.here();
         this.resized();
         if (!this.printed) this.place = this.view.here();
         if (!this.place) return;

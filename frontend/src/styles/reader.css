@@ -2026,6 +2026,9 @@ button.pdf-zoom-btn.active {
     text-decoration-thickness: 2px;
 }
 
+/* On a picture the printed word itself shows through. */
+.placed > span::highlight(word) { color: transparent; background-color: rgba(255, 200, 30, .42); text-decoration-color: rgba(180, 110, 0, .85); }
+.placed > span:is(::highlight(hits), ::highlight(found)) { color: transparent; }
 ::highlight(hits) { background-color: #ffe25a; color: #111; }
 ::highlight(found) { background-color: #ff9632; color: #111; }
 

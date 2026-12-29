@@ -92,7 +92,7 @@ test('words stand as they are printed: down the page, or lying as the page lies;
     assert.deepEqual([...documentHtml(blocks).matchAll(/<div class="([^"]+)"/gu)].map(([, name]) => name), ['way down', 'way lies-down']);
 });
 
-test('a picture keeps the words printed on it, light letters keep their colour, and a framed listing stays text', { skip: !hasPython() }, async () => {
+test('a picture keeps the words printed on it, light letters keep their colour, and a listing stays the text the model is far surer of', { skip: !hasPython() }, async () => {
     // What the layout model says is given; what is made of it is tried, on a page drawn here: a dark picture with light words, and a frame with dark ones.
     const script = `
 import cv2, json, numpy as np
@@ -101,7 +101,7 @@ page = np.full((1000, 800, 3), 255, np.uint8); page[50:500, 50:750] = (40, 20, 2
 cv2.putText(page, "LIGHT", (250, 300), cv2.FONT_HERSHEY_SIMPLEX, 3, (30, 30, 230), 8)
 cv2.rectangle(page, (50, 700), (750, 800), (90, 0, 0), 2); cv2.putText(page, "int pipe", (70, 760), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
 region = lambda label, score, *box: {"label": label, "score": score, "box": list(box)}
-found = [region("text", .8, 240, 220, 560, 320), region("image", .3, 48, 48, 752, 502), region("image", .1, 48, 48, 240, 502), region("algorithm", .5, 60, 710, 280, 780), region("image", .2, 48, 698, 752, 802)]
+found = [region("text", .8, 240, 220, 560, 320), region("image", .3, 48, 48, 752, 502), region("image", .1, 48, 48, 240, 502), region("algorithm", .5, 60, 710, 280, 780), region("image", .02, 48, 698, 752, 802)]
 gray = cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
 print(json.dumps([[(one["label"], one["box"]) for one in placed(found, page, pieces_of(gray))], look(page, gray, [240, 225, 560, 312])["colour"], look(page, gray, [66, 722, 280, 772])["colour"]]))`;
     const { stdout } = await promisify(execFile)(PYTHON, ['-c', script], { cwd: path.join(import.meta.dirname, '../document/scan'), env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
@@ -110,7 +110,10 @@ print(json.dumps([[(one["label"], one["box"]) for one in placed(found, page, pie
 
 test('a picture reaches as far as the words printed in it', () => {
     const line = { text: 'Address', score: 1, box: [80, 300, 200, 330], words: [{ text: 'Address', score: 1, box: [80, 300, 200, 330], height: 21 }] };
-    const { blocks: [{ type, box }] } = buildScan([{ page: 1, width: 1000, height: 1400, lines: [line], regions: [{ label: 'image', box: [120, 200, 600, 900], score: 1 }] }]);
+    const { blocks: [figure] } = buildScan([{ page: 1, width: 1000, height: 1400, lines: [line], regions: [{ label: 'image', box: [120, 200, 600, 900], score: 1 }] }]), { type, box, places } = figure;
+    assert.deepEqual(places, [[[0, 7, .0094, .1479, .2264, .0423]]], 'each word knows where in the picture it stands');
+    assert.match(documentHtml([figure], { image: () => '', placed: true }), /<span class="said placed">\n<span style="left: 0\.94%; top: 14\.79%; font-size: [\d.]+cqw">Address<\/span><\/span>/u);
+    assert.match(documentHtml([figure], { image: () => '' }), /<span class="said">\nAddress<\/span>/u, 'an EPUB keeps them behind the picture');
     assert.equal(type, 'figure'); assert.ok(box.x0 <= 80 && box.x1 >= 600 && box.y0 <= 200 && box.y1 >= 900, JSON.stringify(box));
 });
 
