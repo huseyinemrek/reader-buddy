@@ -40,7 +40,7 @@ Then `OCR_PYTHON=/opt/reader/ocr/bin/python` goes into the settings. The user `r
 
 ## Reading at home
 
-Scanned books are read faster on a computer with a graphics card. It asks the server for work; no port is opened at home. In a copy of this folder at home, `.env` holds the same `WORKER_SECRET` and either `VPS_URL=https://…` or, for a tunnel, `SSH_HOST`, `SSH_USER`, `SSH_KEY_FILE` (and `SSH_PORT`, `SSH_REMOTE_PORT` with the port of the server). Then:
+Scanned books are read faster on a computer with a graphics card. It asks the server for work; no port is opened at home. In a copy of this folder at home, `.env.worker` holds the same `WORKER_SECRET` and either `VPS_URL=https://…` or, for a tunnel, `SSH_HOST`, `SSH_USER`, `SSH_KEY_FILE` (and `SSH_PORT`, `SSH_REMOTE_PORT` with the port of the server). Then:
 
 ```sh
 npm run worker

@@ -2,7 +2,7 @@
 // there is one), and brings back the PDF with its text. It only calls out; nothing at home is opened to the net.
 //   npm run worker            reads what waits and keeps watching
 //   npm run worker -- --once  reads what waits and ends
-// Settings (.env, see README): VPS_URL and WORKER_SECRET; with SSH_HOST, SSH_USER and SSH_KEY_FILE it goes through a tunnel instead of VPS_URL.
+// Settings (.env.worker, see deploy/README.md): VPS_URL and WORKER_SECRET; with SSH_HOST, SSH_USER and SSH_KEY_FILE it goes through a tunnel instead of VPS_URL.
 import { spawn } from 'node:child_process';
 import fs, { openAsBlob } from 'node:fs';
 import net from 'node:net';
@@ -62,7 +62,7 @@ export async function readWaiting({ url, secret, engine, signal, say = console.l
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     const { VPS_URL = '', WORKER_SECRET: secret = '', SSH_HOST } = process.env, stopping = new AbortController();
-    if (!secret) { console.error('WORKER_SECRET ayarlı değil (.env).'); process.exit(1); }
+    if (!secret) { console.error('WORKER_SECRET ayarlı değil (.env.worker).'); process.exit(1); }
     for (const name of ['SIGINT', 'SIGTERM']) process.on(name, () => stopping.abort());
     const tunnel = SSH_HOST ? await openTunnel(process.env) : null, url = tunnel?.url || VPS_URL.replace(/\/+$/u, '');
     // The secret goes over the net only where nobody can read along.

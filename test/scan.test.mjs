@@ -1,12 +1,16 @@
 // From what the models say of a page to a document: nothing that was read is lost, and page headers carry their tag.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import { lineSize, withReadings } from '../document/own.mjs';
 import { buildScan, joinPages } from '../document/scan/build.mjs';
 import { documentHtml } from '../document/html.mjs';
 import { convertPdf } from '../document/convert.mjs';
 import { openPdf } from '../document/pdf.mjs';
 import { readingIn, writeReading } from '../document/scan/file.mjs';
+import { PYTHON, hasPython } from '../document/scan/reader.mjs';
 import { makePdf } from './helpers.mjs';
 
 const line = (text, x0, y0, more = {}) => { let at = x0; return { text, score: 0.99, box: [x0, y0, x0 + 10 * text.length, y0 + 20], words: text.split(' ').map(word => { const own = [at, y0, at + 10 * word.length, y0 + 20]; at = own[2] + 10; return { text: word, score: 0.99, box: own, lean: 0, stroke: 2, height: 15, ...more[word] }; }), ...(more.score && { score: more.score }) }; };
@@ -86,6 +90,22 @@ test('words stand as they are printed: down the page, or lying as the page lies;
         { page: 2, turn: 3, width: 1000, height: 800, regions: [region('text', 100, 100, 700, 140)], lines: [line('lies', 100, 105)] }]);
     assert.deepEqual(blocks.map(({ way = '', inlines }) => [way, inlines[0].text]), [['', 'head'], ['down', 'first'], ['down', 'second'], ['lies-down', 'lies']]);
     assert.deepEqual([...documentHtml(blocks).matchAll(/<div class="([^"]+)"/gu)].map(([, name]) => name), ['way down', 'way lies-down']);
+});
+
+test('a picture keeps the words printed on it, light letters keep their colour, and a framed listing stays text', { skip: !hasPython() }, async () => {
+    // What the layout model says is given; what is made of it is tried, on a page drawn here: a dark picture with light words, and a frame with dark ones.
+    const script = `
+import cv2, json, numpy as np
+from marks import look, pieces_of, placed
+page = np.full((1000, 800, 3), 255, np.uint8); page[50:500, 50:750] = (40, 20, 20)
+cv2.putText(page, "LIGHT", (250, 300), cv2.FONT_HERSHEY_SIMPLEX, 3, (30, 30, 230), 8)
+cv2.rectangle(page, (50, 700), (750, 800), (90, 0, 0), 2); cv2.putText(page, "int pipe", (70, 760), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
+region = lambda label, score, *box: {"label": label, "score": score, "box": list(box)}
+found = [region("text", .8, 240, 220, 560, 320), region("image", .3, 48, 48, 752, 502), region("image", .1, 48, 48, 240, 502), region("algorithm", .5, 60, 710, 280, 780), region("image", .2, 48, 698, 752, 802)]
+gray = cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
+print(json.dumps([[(one["label"], one["box"]) for one in placed(found, page, pieces_of(gray))], look(page, gray, [240, 225, 560, 312])["colour"], look(page, gray, [66, 722, 280, 772])["colour"]]))`;
+    const { stdout } = await promisify(execFile)(PYTHON, ['-c', script], { cwd: path.join(import.meta.dirname, '../document/scan'), env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+    assert.deepEqual(JSON.parse(stdout), [[['image', [48, 48, 752, 502]], ['algorithm', [60, 710, 280, 780]]], [230, 30, 30], [0, 0, 0]]);
 });
 
 test('a picture reaches as far as the words printed in it', () => {

@@ -10,6 +10,7 @@ from PIL import Image
 from rapidocr import ModelType, OCRVersion, RapidOCR
 from transformers import AutoImageProcessor, AutoModelForObjectDetection
 from formulas import Formulas
+from marks import holds, look, pieces_of, placed
 
 LAYOUT, REVISION = "PaddlePaddle/PP-DocLayoutV3_safetensors", "e4f489dc536556fc1be02b973ba06756e0d4a2ac"
 IN_LINE, DOWN = 15, 23   # "inline_formula" and "vertical_text": the names of the model call them formula and text too
@@ -23,29 +24,6 @@ CONFIDENT, HIGH, WIDE = 0.85, 48, 320   # a line below that is read by the other
 device = "cuda" if torch.cuda.is_available() else "cpu"
 processor = AutoImageProcessor.from_pretrained(LAYOUT, revision=REVISION)
 layout = AutoModelForObjectDetection.from_pretrained(LAYOUT, revision=REVISION).to(device).eval()
-
-
-def look(picture, gray, box, runs_down=False):
-    """How a word is set: how far its outlines lean, how thick its strokes are and how tall it stands (in pixels), and its colour."""
-    x0, y0, x1, y1 = box
-    part = gray[max(0, y0 - 1):y1 + 1, max(0, x0):x1]
-    if part.size < 60 or int(part.max()) - int(part.min()) < 40:
-        return {}
-    light = part.astype(np.float32)
-    across, down = cv2.Sobel(light, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(light, cv2.CV_32F, 0, 1, ksize=3)
-    strength = np.hypot(across, down)
-    upright = (np.abs(down) < 0.45 * np.abs(across)) & (strength > 60)   # edges of the strokes that stand
-    ink = (part.max() - light) / (int(part.max()) - int(part.min()))
-    edge = np.hypot(np.diff(ink, axis=0)[:, :-1], np.diff(ink, axis=1)[:-1])   # (neighbours, not every other one: a hair line has two edges)
-    rows = np.flatnonzero((ink > 0.5).any(0 if runs_down else 1))   # how large it is, across its line
-    bands = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1)
-    if len(bands) > 1:   # what reaches in from the line above or below, apart from the word itself, is not its own
-        word, last = max(bands, key=len), ink.shape[1 if runs_down else 0] - 1
-        rows = np.concatenate([band for band in bands if band is word or band[0] > 0 and band[-1] < last])
-    colour = np.median(picture[max(0, y0 - 1):y1 + 1, max(0, x0):x1][ink > 0.8], axis=0)[::-1]
-    return {
-        "colour": [int(value) for value in colour], "lean": round(float((strength[upright] * down[upright] / across[upright]).sum() / strength[upright].sum()), 3) if upright.any() else 0,
-        "stroke": round(float(2 * ink.sum() / max(1e-6, edge.sum())), 2), "height": int(rows[-1] - rows[0] + 1) if len(rows) else 0}
 
 
 def upright(picture, quad):
@@ -170,17 +148,6 @@ def recognise(picture, gray):
 formula_reader = cache(lambda: Formulas(device))
 
 
-def holds(box, other):
-    """Whether the middle of `other` lies in `box`."""
-    x, y = (other[0] + other[2]) / 2, (other[1] + other[3]) / 2
-    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
-
-
-def pieces_of(gray):
-    """What is printed in one piece (a letter, a drawn line, a frame): the left, top, width, height and ink of each."""
-    return cv2.connectedComponentsWithStats((gray < (int(gray.max()) + int(gray.min())) / 2).astype(np.uint8))[2][1:]
-
-
 def bullets(lines, regions, pieces):
     """The round marks that stand before a line in the region that holds it: the recogniser passes over them, as they are no letters."""
     x, y, wide, high, ink = pieces.T
@@ -200,28 +167,13 @@ def bullets(lines, regions, pieces):
 
 
 def regions_of(picture, pieces):
-    """What each part of a whole page is, in the order it is read. The model tells words that stand down the page apart by a number, not by the name.
-    Nothing it says is dropped for being unsure: the surest region takes its place first, and one it is less sure of stands where most of what is printed is still free.
-    Formulas within a line lie in the regions of the text, so they only make way for each other."""
+    """What each part of a whole page is, in the order it is read. The model tells words that stand down the page apart by a number, not by the name."""
     with torch.inference_mode():
         image = Image.fromarray(cv2.cvtColor(picture, cv2.COLOR_BGR2RGB))
         result = processor.post_process_object_detection(layout(**processor(images=image, return_tensors="pt").to(device)), target_sizes=[image.size[::-1]], threshold=0.0)[0]
     found = [{"label": layout.config.id2label[label.item()], "score": round(score.item(), 3), "box": [max(0, int(value)) for value in place.tolist()], **({"down": True} if label.item() == DOWN else {}), **({"inline": True} if label.item() == IN_LINE else {})}
              for label, score, place in zip(result["labels"], result["scores"], result["boxes"])]
-    # What is printed in one piece belongs to the region its middle lies in.
-    kept = []
-    x, y, ink, free = pieces[:, 0] + pieces[:, 2] / 2, pieces[:, 1] + pieces[:, 3] / 2, pieces[:, 4], np.ones(len(pieces), bool)
-    for one in sorted(found, key=lambda region: -region["score"]):
-        x0, y0, x1, y1 = one["box"]
-        if any(one.get("inline") == other.get("inline") and (holds(one["box"], other["box"]) or holds(other["box"], one["box"])) for other in kept):
-            continue
-        if not one.get("inline"):
-            own = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
-            if ink[own & free].sum() <= ink[own].sum() / 2:
-                continue
-            free &= ~own
-        kept.append(one)
-    return [one for one in found if any(one is other for other in kept)]
+    return placed(found, picture, pieces)
 
 
 def seen(picture):

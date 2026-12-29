@@ -19,6 +19,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `scan/cli.mjs` node document/scan/cli.mjs book.pdf out.pdf [--pages=1-3,7]: reads the pages of a PDF whole, with reader.py, into out.pdf.
 - `scan/file.mjs` The PDF a reading is kept in: the pages as they were, their words behind the pictures so that any viewer finds them, and everything the models said (reader.py) attached, from which the document is built.
 - `scan/formulas.py` Pictures of formulas as LaTeX: Pix2Text's encoder as it is published, its small decoder in torch, which remembers what it has read (the published one reads everything again for each letter).
+- `scan/marks.py` What can be measured on the picture of a page: how its words are set, what is printed in one piece, and which of the regions the layout model proposes hold what is printed.
 - `scan/reader.mjs` The process that looks at pages (reader.py): started once, asked page after page.
 - `scan/reader.py` Reads whole page pictures: PP-OCR says what is written, where, and how sure it is; PP-DocLayout says what each region is; Pix2Text reads the formulas as LaTeX.
 - `words.mjs` What a printed page has to select and to follow: its words where they stand, and its links.
