@@ -839,6 +839,21 @@ test('a word of a picture is marked where it is printed while it is read aloud',
     assert.deepEqual(problems.filter(problem => !/data:|ERR_/u.test(problem)), []);
 });
 
+test('a selection drawn over the words of a picture stays with the word it is nearest to', { skip }, async t => {
+    const { page, read, add, problems } = await openSite(t, 1000), book = await add('x.pdf', makePdf(PAGES)), picture = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='240'/>";
+    const at = { state: [.02, .4, .08, .07], reward: [.16, .4, .1, .07], Agent: [.45, .13, .12, .1], action: [.9, .42, .09, .07], Environment: [.38, .75, .27, .1] }, words = Object.keys(at);
+    const html = documentHtml([{ id: 'b1', page: 1, start: true, type: 'figure', box: { x0: 0, y0: 0, x1: 600, y1: 240 }, text: words, places: words.map(word => [[0, word.length, ...at[word]]]) }], { image: () => picture, placed: true });
+    await page.evaluateOnNewDocument(html => { localStorage.setItem('look.now', JSON.stringify({ pdf: 'text' })); const { json } = Response.prototype; Response.prototype.json = async function () { const data = await json.call(this); if (data?.format === 'pdf' && data.html) Object.assign(data, { html, contents: [], pages: 1 }); return data; }; }, html);
+    await read(book);
+    await page.addStyleTag({ content: '.view figure { width: 600px; } .view figure > img { width: 600px; height: 240px; }' });   // (a picture from data: is not let in)
+    const { x, y } = await page.$eval('.view figure', figure => { const { x, y } = figure.getBoundingClientRect(); return { x, y }; }), to = (left, top) => page.mouse.move(x + 600 * left, y + 240 * top), chosen = () => page.evaluate(() => String(getSelection()));
+    await to(.39, .8); await page.mouse.down();
+    for (const [left, top] of [[.45, .8], [.5, .7], [.52, .92], [.6, .97], [.7, .8], [.78, .93], [.75, .7]]) { await to(left, top); assert.ok('Environment'.includes(await chosen()), `at ${left}, ${top}: ${await chosen()}`); assert.ok((await chosen()).length > 1); }
+    assert.equal(await chosen(), 'Environment');
+    await page.mouse.up();
+    assert.deepEqual(problems.filter(problem => !/data:|ERR_/u.test(problem)), []);
+});
+
 test('PDF equations stay on one line for a small reduction, wrap outside groups and keep the original LaTeX', { skip }, async t => {
     const { page, add, read, site, problems, click } = await openSite(t, 1500);
     const book = await add('math.pdf', makePdf(PAGES.slice(0, 2)));

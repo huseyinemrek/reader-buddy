@@ -88,12 +88,33 @@ function inlinesOf(rows, { usual, black, broken }, kept = {}) {
 const letters = text => text.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, ''), SIGNS = { '′': "'", '’': "'", '∗': '*', '⋆': '*', '−': '-', '–': '-', '∣': '|' }, signs = text => [...text.normalize('NFKD').replace(/[\p{L}\p{N}\s\p{Cf}]/gu, '')].map(sign => SIGNS[sign] || sign);
 /** Whether a formula has the letters of the words, and no sign that nobody else saw there. */
 const sameLetters = (latex, words) => { const said = words.map(({ text }) => text).join(''), set = setText(latex) ?? '', seen = signs(said); return letters(set) === letters(said) && signs(set).every(sign => seen.includes(sign)); };
-/** Whether what the formula reader made of a region stands, and not the words read there: they say the same, or it is the surer reading. */
-const isRead = ({ label, latex, sure }, words) => label === 'formula' && latex && setText(latex) !== null && !words.some(word => word.latex) && (!words.length || sameLetters(latex, words) || sure > words.reduce((sum, { score }) => sum + score, 0) / words.length);
+/** What the formula reader wrote, in the LaTeX that is drawn: the spaces between its letters are none of the text (those it writes as ~), \\name … \\endname is an environment, and what stands by itself is set as large as such a formula is. */
+export function latexOf({ latex, inline }) {
+    let said = latex.replace(/(\\text[a-z]*\s*\{)([^{}]*)\}/gu, (_, name, text) => `${name}${text.replace(/(\\[a-zA-Z]+ )| /gu, '$1')}}`).replace(/\\([a-z]+)(?![a-zA-Z])(.*?)\\end\1(?![a-zA-Z])/gsu, '\\begin{$1}$2\\end{$1}');
+    if (inline) return said;
+    /** Where the group that opens at `from` ends. */
+    const end = from => { let deep = 0; for (let at = from; at < said.length; at += 1) { if (said[at] === '\\') at += 1; else if (said[at] === '{') deep += 1; else if (said[at] === '}' && !--deep) return at + 1; } return said.length; };
+    for (const { index, 0: { length } } of [...said.matchAll(/\\mathop\s*(?=\{)/gu)].reverse()) { const to = end(index + length); if (/^\s*[_^]/u.test(said.slice(to))) said = `${said.slice(0, to)}\\limits${said.slice(to)}`; }
+    // Lines that make up the whole formula are no table within one.
+    const steps = [...said.matchAll(/\\(begin|end)\s*\{\s*array\s*\}/gu)];
+    let deep = 0;
+    const last = steps.find(([, step]) => { deep += step === 'begin' ? 1 : -1; return !deep; });
+    if (last && !said.slice(0, steps[0].index).trim() && !said.slice(last.index + last[0].length).trim()) said = `\\begin{darray}${said.slice(steps[0].index + steps[0][0].length, last.index)}\\end{darray}`;
+    return said;
+}
+/** Whether what the formula reader made of a region stands, and not the words read there: they say the same, or it is the surer reading. What stands by itself and sets signs above and under each other no words can say. */
+const isRead = ({ label, latex, sure, inline }, words) => label === 'formula' && latex && setText(latex) !== null && !words.some(word => word.latex) && (!words.length || !inline && binds(latex) || sameLetters(latex, words) || sure > words.reduce((sum, { score }) => sum + score, 0) / words.length);
 /** A page whose lines have the formulas in them as LaTeX, in place of the words the recogniser made of them. */
 function withFormulas(page) {
+    page = { ...page, regions: page.regions.map(region => region.latex ? { ...region, latex: latexOf(region) } : region) };
     const done = new Set(), regions = [];
     let { lines } = page;
+    /** Whether nothing was read where a formula is said to be: what reaches into the words of two lines, or stands within one word, is a piece of them, and a gap no wider than the others of its line is only a space. */
+    const clear = (box, { words }) => {
+        const met = page.lines.map(line => line.words.filter(word => word.box[0] < box[2] && word.box[2] > box[0] && word.box[1] < box[3] && word.box[3] > box[1])).filter(words => words.length);
+        const next = words.findIndex(word => word.box[0] > middle(box)[0]), gaps = words.slice(1).map((word, i) => word.box[0] - words[i].box[2]);
+        return met.length < 2 && !met.flat().some(word => holds(word.box, box)) && (next < 1 || gaps.every((gap, i) => i === next - 1 || gap < gaps[next - 1]));
+    };
     for (const region of page.regions.filter(({ inline }) => inline).sort((a, b) => b.score - a.score)) {
         // What was read apart and lies in it whole (an integral's ends, a fraction's halves) is a piece of it, no line of the text.
         const { box, latex } = region, over = lines.filter(line => line.box[0] < box[2] && line.box[2] > box[0]), crosses = line => !line.turned && !line.rtl && middle(box)[1] > line.box[1] && middle(box)[1] < line.box[3];
@@ -111,19 +132,24 @@ function withFormulas(page) {
         // It stands within a longer word, or says nothing the words do not: then they stay as they were read.
         // Words that stand one above the other cannot say how: there only the formula reader does.
         const stacked = rowsOf(pieces).length > 1 && latex && setText(latex) !== null && !touched.some(word => word.latex);
-        if (!stacked && !isRead(region, touched) || !binds(latex) || !touched.length && line.words.some(word => holds(word.box, box))) continue;
+        if (!stacked && !isRead(region, touched) || !binds(latex) || !touched.length && !clear(box, line)) continue;
         let from = 0;
         const places = line.words.map(word => { const start = Math.max(from, line.text.indexOf(word.text, from)); from = start + word.text.length; return [start, from]; });
         const first = touched.length ? line.words.indexOf(touched[0]) : line.words.filter(word => word.box[0] < box[0]).length, last = first + touched.length;
         let [start, end] = touched.length ? [places[first][0], places[last - 1][1]] : Array(2).fill(places[first]?.[0] ?? line.text.length);
         // The comma after it belongs to the sentence.
-        const ends = touched.length ? /[.,;:]*$/u.exec(line.text.slice(start, end))[0] : '', after = ends && !/[.,;:]\s*$/u.test(latex) ? [{ ...touched.at(-1), text: ends, height: 0, box: [box[2], box[1], box[2] + 1, box[3]] }] : [];
+        const ends = touched.length ? /[.,;:]*$/u.exec(line.text.slice(start, end))[0] : '', after = ends && !/[.,;:]\s*$/u.test(setText(latex)) ? [{ ...touched.at(-1), text: ends, height: 0, box: [box[2], box[1], box[2] + 1, box[3]] }] : [];
         if (after.length) end -= ends.length;
         const text = touched.length ? line.text.slice(start, end) : latex, gap = touched.length ? '' : ' ';
         const read = { ...line, text: `${line.text.slice(0, start)}${gap}${text}${gap}${line.text.slice(end)}`, words: [...line.words.slice(0, first), { text, latex, score: 1, box }, ...after, ...line.words.slice(last)] };
         lines = lines.flatMap(other => other === parts[0] ? [read] : parts.includes(other) || pieces.includes(other) ? [] : [other]);
     }
-    for (const region of page.regions) if (!done.has(region)) regions.push({ ...region, read: isRead(region, page.lines.filter(line => holds(region.box, line.box))) });
+    for (const region of page.regions) if (!done.has(region)) {
+        const words = page.lines.filter(line => holds(region.box, line.box)), read = isRead(region, words);
+        // Where the words are the surer reading, and say all there is to say, they are text.
+        const plain = !read && !region.inline && region.label === 'formula' && words.length && region.latex && setText(region.latex) !== null && !binds(region.latex);
+        regions.push({ ...region, ...(plain && { label: 'text' }), read });
+    }
     return { ...page, lines, regions };
 }
 /** Rows of cells: the lines say where columns begin, and every word stands in the column it is printed in. */

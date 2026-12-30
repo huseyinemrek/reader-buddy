@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { lineSize, withReadings } from '../document/own.mjs';
-import { buildScan, joinPages } from '../document/scan/build.mjs';
-import { documentHtml } from '../document/html.mjs';
+import { buildScan, latexOf, joinPages } from '../document/scan/build.mjs';
+import { binds, documentHtml } from '../document/html.mjs';
 import { convertPdf } from '../document/convert.mjs';
 import { openPdf } from '../document/pdf.mjs';
 import { readingIn, writeReading } from '../document/scan/file.mjs';
@@ -68,15 +68,32 @@ test('a region called code whose words are all short does not break the page', (
     assert.equal(blocks[0].inlines.map(({ text }) => text).join(''), 'a = b\n    c');
 });
 
-test('a formula that was read stands in its sentence or by itself with its number; one read with other letters, less surely than the words, stays as printed', () => {
+test('a formula that was read stands in its sentence or by itself with its number; one that cannot be drawn stays as printed, and one that says no more than surer words is text', () => {
     const formula = (latex, sure, inline, ...box) => ({ ...region('formula', ...box), latex, sure, ...(inline && { inline }) });
-    const page = { page: 1, width: 800, height: 1000, regions: [region('text', 0, 100, 800, 130), formula('v_{\\pi}', 0.99, true, 170, 104, 195, 126), formula('E = mc^2', 0.99, false, 200, 200, 500, 240), region('formula_number', 700, 205, 760, 235), formula('\\aleph', 0.6, false, 200, 300, 500, 340)], lines: [line('We call vπ, the value', 90, 105), line('E = mc2', 200, 210), line('(3.1)', 700, 210), line('what', 200, 310)] };
+    const page = { page: 1, width: 800, height: 1000, regions: [region('text', 0, 100, 800, 130), formula('v_{\\pi}', 0.99, true, 170, 104, 195, 126), formula('E = mc^2', 0.99, false, 200, 200, 500, 240), region('formula_number', 700, 205, 760, 235), formula('\\aleph', 0.6, false, 200, 300, 500, 340), formula('\\nothing { x', 0.99, false, 200, 400, 500, 440)], lines: [line('We call vπ, the value', 90, 105), line('E = mc2', 200, 210), line('(3.1)', 700, 210), line('what', 200, 310), line('x', 200, 410)] };
     const { blocks } = buildScan([page]), html = documentHtml(blocks, { image: () => 'x.png' });
-    assert.deepEqual(blocks.map(({ type }) => type), ['paragraph', 'formula', 'figure']);
+    assert.deepEqual(blocks.map(({ type }) => type), ['paragraph', 'formula', 'paragraph', 'figure']);
     assert.match(html, /We call <span class="katex"><math.*?v_\{\\pi\}<\/annotation>.*?<\/span>, the value/u, 'its comma stays in the sentence');
     assert.equal(blocks[1].label, '(3.1)');
     const limit = documentHtml([{ id: 'b1', page: 1, type: 'formula', latex: '\\underset{a}{\\operatorname*{max}} x' }], { image: () => '' });
     assert.doesNotMatch(limit, /<m[io][^>]*><[a-z]/u, 'nothing stands inside what holds letters only'); assert.match(limit, /<munder><mrow><mi[^>]*>max<\/mi><mo>.<\/mo><\/mrow><mi>a<\/mi><\/munder>/u);
+});
+
+test('a formula says what words cannot, and is drawn as it is printed', () => {
+    const { raw } = String, says = [raw`v _ { * }`, raw`\mathsf { A } ^ { \prime }`, raw`\overline { A B }`, raw`\hat{y} = x`, raw`\mathcal S \to \mathbb R`, raw`r _ { \texttt { w a i t } }`, raw`\mathrm{loss}_{val}`];
+    const none = ['x + y', raw`\mathrm { s t a t e ^ { \prime } s }`, raw`\underset { \odot } { \mathrm { o u t - s a y , } }`, raw`\dddot { 1 2 . 6 }`, raw`\mathrm { w a i t } \left( \frac { } { } \right)`, raw`\mathbb { I P C \_ } \mathbb { E X C L }`, raw`\mathbf { E } \breve { \mathbf { g } } \mathbf { i k }`];
+    assert.deepEqual([says.filter(latex => !binds(latex)), none.filter(binds)], [[], []]);
+    assert.equal(latexOf({ latex: raw`\aligned a \endaligned` }), raw`\begin{aligned} a \end{aligned}`);
+    assert.equal(latexOf({ latex: raw`= \mathop { \max } _ { a } x` }), raw`= \mathop { \max }\limits _ { a } x`);
+    assert.equal(latexOf({ latex: raw`x _ { \texttt { w a i t ~ o n } }`, inline: true }), raw`x _ { \texttt {wait~on} }`);
+    const { blocks: [{ inlines }] } = buildScan([{ page: 1, width: 800, height: 1000, lines: [line('a function to R: so', 100, 100)], regions: [region('text', 0, 90, 800, 130), { ...region('formula', 230, 98, 262, 124), latex: raw`\mathbb { R } \mathrm { : }`, sure: 0.99, inline: true }] }]);
+    assert.equal(inlines.map(({ text }) => text).join(''), 'a function to R: so', 'its colon stands once');
+    const between = (gap, x) => buildScan([{ page: 1, width: 800, height: 1000, lines: [{ text: 'let be so', score: 1, box: [100, 100, 330 + gap, 122], words: [['let', 100, 150], ['be', 150 + gap, 190 + gap], ['so', 210 + gap, 330 + gap]].map(([text, from, to]) => ({ text, score: 1, box: [from, 100, to, 122], height: 14 })) }], regions: [region('text', 0, 90, 800, 130), { ...region('formula', x, 98, x + 10, 124), latex: 'v _ { 1 }', sure: 0.9, inline: true }] }]).blocks[0].inlines.some(({ latex }) => latex);
+    assert.deepEqual([between(50, 170), between(20, 155)], [true, false], 'a sign nobody read leaves a gap wider than a space');
+    const drawn = latex => documentHtml([{ id: 'b1', page: 1, type: 'formula', latex }], { image: () => '' });
+    const lines = drawn(raw`\begin{aligned} G & = \mathbb E [ S \! = \! s ^ { \prime } ] \\ & = \mathcal S \end{aligned}`);
+    assert.match(lines, /𝔼.*𝒮/su, 'browsers know no face of a letter by its name'); assert.match(lines, /<mtd style="text-align: right;.*?<mtd style="text-align: left;/u, 'the lines stand under each other');
+    assert.doesNotMatch(lines, /\u2063/u, 'a step back is none on'); assert.match(lines, /<mi>s<\/mi><mo[^>]*>′<\/mo>/u);
 });
 
 test('program text keeps the colour and weight it is printed in', () => {
@@ -112,7 +129,7 @@ test('a picture reaches as far as the words printed in it', () => {
     const line = { text: 'Address', score: 1, box: [80, 300, 200, 330], words: [{ text: 'Address', score: 1, box: [80, 300, 200, 330], height: 21 }] };
     const { blocks: [figure] } = buildScan([{ page: 1, width: 1000, height: 1400, lines: [line], regions: [{ label: 'image', box: [120, 200, 600, 900], score: 1 }] }]), { type, box, places } = figure;
     assert.deepEqual(places, [[[0, 7, .0094, .1479, .2264, .0423]]], 'each word knows where in the picture it stands');
-    assert.match(documentHtml([figure], { image: () => '', placed: true }), /<span class="said placed">\n<span style="left: 0\.94%; top: 14\.79%; font-size: [\d.]+cqw">Address<\/span><\/span>/u);
+    assert.match(documentHtml([figure], { image: () => '', placed: true }), /<span class="said placed">\n<span style="left: 0\.94%; top: 14\.79%; width: [^"]*; font-size: [\d.]+cqw">Address<\/span><\/span>/u);
     assert.match(documentHtml([figure], { image: () => '' }), /<span class="said">\nAddress<\/span>/u, 'an EPUB keeps them behind the picture');
     assert.equal(type, 'figure'); assert.ok(box.x0 <= 80 && box.x1 >= 600 && box.y0 <= 200 && box.y1 >= 900, JSON.stringify(box));
 });

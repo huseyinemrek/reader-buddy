@@ -154,6 +154,7 @@ Written by `node tools/code-map.mjs` from the first comment of every file. Do no
 - `page-words.js` The words of a printed page, unseen over its picture, so that they can be selected and copied; and its links.
 - `panels.js` The sidebars and modals of the reader: Contents (with Search), Settings, Notes, Bookmark, Page Jump, and Confirm.
 - `position.js` Keeps the reader's place on the server.
+- `reaches.js` How far the unseen words over a printed page or a picture reach, so that a selection drawn by hand follows the pointer.
 - `reader.js` One open book: its chrome, its text, its source page, and what keeps them together.
 - `search.js` Finding words in the open book: search box embedded in the Contents sidebar, and a floating find bar at top right.
 - `sec-ms-gec.js` Sec-MS-GEC v2 token generator ported from edge-tts 7.3.1 (drm.py) for direct Edge Read Aloud requests.

@@ -15,7 +15,7 @@ export const PYTHON = process.env.OCR_PYTHON || path.join(HOME, process.platform
 export const hasPython = () => Boolean(process.env.OCR_PYTHON) || existsSync(PYTHON);
 
 export async function startReader() {
-    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'ink-scan-')), child = spawn(PYTHON, ['-u', path.join(import.meta.dirname, 'reader.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'ink-scan-')), child = spawn(PYTHON, ['-X', 'utf8', '-u', path.join(import.meta.dirname, 'reader.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
     const failed = new Promise((_, reject) => child.on('error', reject)); failed.catch(() => { /* Told by the next answer. */ });
     child.stdin.on('error', () => { /* It has ended: the answer tells. */ });
     const answers = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();

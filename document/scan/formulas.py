@@ -7,7 +7,7 @@ from tokenizers import Tokenizer
 from transformers import AutoImageProcessor, TrOCRConfig, TrOCRForCausalLM
 
 MODEL, REVISION = "breezedeus/pix2text-mfr-1.5", "1cef9f0bdcd6a4c63df7de1311fb0894593340cc"
-START, END, LONGEST = 1, 2, 400
+START, END, LONG, LONGEST = 1, 2, 400, 1000
 LAYER = [f"{part}.{name}.weight" for part in ("self_attn", "encoder_attn") for name in ("q_proj", "k_proj", "v_proj", "out_proj")] + ["fc1.weight", "fc2.weight"]
 
 
@@ -62,13 +62,13 @@ class Formulas:
         self.encoder, self.tokenizer = onnxruntime.InferenceSession(file("encoder_model.onnx"), providers=["CPUExecutionProvider"]), Tokenizer.from_file(file("tokenizer.json"))
 
     @torch.inference_mode()
-    def read(self, images):
+    def read(self, images, longest=LONG):
         """[(LaTeX, how sure the reader is of it)]; no LaTeX where it does not come to an end."""
         pixels = self.look(images=images, return_tensors="np").pixel_values.astype(np.float32)
         hidden = torch.from_numpy(self.encoder.run(None, {"pixel_values": pixels})[0]).to(self.device)
         token, past, tokens, sure = torch.full((len(images), 1), START, device=self.device), None, [], []
         ended = torch.zeros(len(images), dtype=torch.bool, device=self.device)
-        while len(tokens) < LONGEST and not ended.all():
+        while len(tokens) < longest and not ended.all():
             told = self.decoder(input_ids=token, encoder_hidden_states=hidden, past_key_values=past, use_cache=True)
             certain, best = told.logits[:, -1].softmax(-1).max(-1)
             tokens.append(torch.where(ended, END, best))

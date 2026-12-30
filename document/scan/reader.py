@@ -2,14 +2,16 @@
 Pix2Text reads the formulas as LaTeX.
 What neither says, how a word is set, is measured in the picture at the place of the word.
 Lines of JSON: {"image": path} in, {"lines": [...], "regions": [...]} out."""
-import json, os, re, sys
+import json, logging, os, re, sys
 from functools import cache
 import cv2, numpy as np, onnxruntime, rapidocr, torch
 from huggingface_hub import hf_hub_download
 from PIL import Image
 from rapidocr import ModelType, OCRVersion, RapidOCR
+from rapidocr.inference_engine.base import InferSession
+from rapidocr.utils.download_file import DownloadFile, DownloadFileInput
 from transformers import AutoImageProcessor, AutoModelForObjectDetection
-from formulas import Formulas
+from formulas import Formulas, LONGEST
 from marks import holds, look, pieces_of, placed
 
 LAYOUT, REVISION = "PaddlePaddle/PP-DocLayoutV3_safetensors", "e4f489dc536556fc1be02b973ba06756e0d4a2ac"
@@ -18,7 +20,7 @@ V6, MEDIUM = OCRVersion("PP-OCRv6"), ModelType("medium")
 reader = RapidOCR(params={"Global.log_level": "error", "Det.ocr_version": V6, "Det.model_type": MEDIUM, "Rec.ocr_version": V6, "Rec.model_type": MEDIUM})
 # That model reads Latin, Chinese and Japanese. What it is not sure of is tried with the readers of other scripts.
 MODELS = os.path.join(os.path.dirname(rapidocr.__file__), "models")
-SCRIPTS = [f"{name}_PP-OCRv5_rec_mobile.onnx" for name in ("arabic", "eslav", "cyrillic", "el", "korean", "th", "devanagari", "ta", "te")]
+SCRIPTS = [f"{name}_PP-OCRv5_rec_mobile" for name in ("arabic", "eslav", "cyrillic", "el", "korean", "th", "devanagari", "ta", "te")]
 HEBREW = "Rivok/paddleocr-hebrew", "5086059bc0475771e86d2020d82710e634e44caa"
 CONFIDENT, HIGH, WIDE = 0.85, 48, 320   # a line below that is read by the others too, and the surest reading stays; the height and width of the picture those readers were taught with
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -36,13 +38,19 @@ def upright(picture, quad):
 
 @cache
 def script(name):
-    """The reader of another script: its session and its letters. None when its model is not on this computer."""
+    """The reader of another script: its session and its letters. Its model is fetched the first time; None when that cannot be done."""
     if name == "hebrew":
         letters = [line.rstrip("\n") for line in open(hf_hub_download(HEBREW[0], "charset_v2f.txt", revision=HEBREW[1]), encoding="utf-8")]
         return onnxruntime.InferenceSession(hf_hub_download(HEBREW[0], "server-v6/rec.onnx", revision=HEBREW[1]), providers=["CPUExecutionProvider"]), ["", *letters, " "]
-    if not os.path.exists(os.path.join(MODELS, name)):
-        return None
-    session = onnxruntime.InferenceSession(os.path.join(MODELS, name), providers=["CPUExecutionProvider"])
+    path = os.path.join(MODELS, f"{name}.onnx")
+    if not os.path.exists(path):
+        try:
+            told = InferSession.model_info.onnxruntime["PP-OCRv5"].rec[name]
+            DownloadFile.run(DownloadFileInput(file_url=told.model_dir, sha256=told.SHA256, save_path=path, logger=logging.getLogger(__name__), verbose=False))
+        except Exception as error:   # no way out to the net, or no right to write there
+            print(f"No reader for {name}: {error}", file=sys.stderr)
+            return None
+    session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
     return session, ["", *session.get_modelmeta().custom_metadata_map["character"].splitlines(), " "]
 
 
@@ -201,6 +209,12 @@ def read(path):
         for region, (latex, sure) in zip(some, formula_reader().read(cuts)):
             if latex:
                 region.update(latex=latex, sure=sure)
+        # A long one that stands by itself is read to its end.
+        for region, cut in zip(some, cuts):
+            if "latex" not in region and "inline" not in region:
+                [(latex, sure)] = formula_reader().read([cut], LONGEST)
+                if latex:
+                    region.update(latex=latex, sure=sure)
     return page
 
 
